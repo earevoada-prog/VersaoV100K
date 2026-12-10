@@ -11,7 +11,6 @@ import {
   Settings,
   Upload,
   Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import { fetchPublicJob, submitPublicSticker, submitUploadedSticker } from '../api';
@@ -85,8 +84,7 @@ function getJobProgressPercent(job: PublicWebJobStatus): number {
   return 50;
 }
 
-function formatCompactStatus(job: PublicWebJobStatus, channelOnly = false): string {
-  const destLabel = channelOnly ? 'canal' : 'grupo';
+function formatCompactStatus(job: PublicWebJobStatus, destLabel = 'canal'): string {
   if (job.status === 'queued') {
     return `${Math.max(1, job.position)}º na fila — aguardando vez...`;
   }
@@ -96,9 +94,7 @@ function formatCompactStatus(job: PublicWebJobStatus, channelOnly = false): stri
         ? `Tentando novamente (${job.attempt}/${job.maxAttempts || 3}) — `
         : '';
     if (job.stage === 'downloading') return `${retryPrefix}Baixando vídeo em alta qualidade...`;
-    if (job.stage === 'encoding') {
-      return `${retryPrefix}${job.withAudio ? 'Gerando figurinha com áudio...' : 'Gerando figurinha sem áudio...'}`;
-    }
+    if (job.stage === 'encoding') return `${retryPrefix}Gerando figurinha com áudio...`;
     if (job.stage === 'sending') return `${retryPrefix}Enviando no ${destLabel}...`;
     return `${retryPrefix}Processando...`;
   }
@@ -142,7 +138,7 @@ export function PublicHome({
   const [url, setUrl] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const [withAudio, setWithAudio] = useState(true);
+  const withAudio = true;
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -397,11 +393,6 @@ export function PublicHome({
     }
   }
 
-  function handleSelectWithAudio() {
-    if (submitError) setSubmitError(null);
-    setWithAudio(true);
-  }
-
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submittingRef.current) return;
@@ -436,7 +427,7 @@ export function PublicHome({
         (trackedJob.status === 'queued' || trackedJob.status === 'processing') &&
         trackedJobSignatureRef.current === fileSig
       ) {
-        setSubmitError('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega no grupo.');
+        setSubmitError('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega.');
         return;
       }
       const recentExp = recentSubmissionsRef.current.get(fileSig);
@@ -486,7 +477,7 @@ export function PublicHome({
       (trackedJob.status === 'queued' || trackedJob.status === 'processing') &&
       trackedJobSignatureRef.current === linkSig
     ) {
-      setSubmitError('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega no grupo.');
+      setSubmitError('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega.');
       return;
     }
     const recentLinkExp = recentSubmissionsRef.current.get(linkSig);
@@ -568,64 +559,29 @@ export function PublicHome({
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
-              {publicState.siteTitle || 'Criar figurinha'}
+              {publicState.siteTitle || 'Crie figurinhas com áudio'}
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
               {publicState.siteDescription ||
-                'TikTok · Instagram · X · ou envie um vídeo do aparelho para fazer figurinhas com som'}
+                'Envie um vídeo ou cole um link do TikTok, Instagram ou X para fazer sua figurinha com áudio.'}
             </p>
-            {!publicState.groupConfigured && publicState.channelConfigured && publicState.channelBroadcastEnabled ? (
+            {publicState.channelInviteLink ? (
               <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-200 leading-relaxed">
-                Acompanhe o canal {publicState.channelName || 'As Figurinhas'}{' '}
-                {publicState.channelInviteLink ? (
-                  <a
-                    href={publicState.channelInviteLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-semibold text-blue-400 hover:text-blue-300 underline decoration-blue-400/70 underline-offset-4 transition-colors"
-                  >
-                    aqui
-                  </a>
-                ) : (
-                  'para receber as figurinhas'
-                )}
-                .
-              </p>
-            ) : publicState.groupInviteLink ? (
-              <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-200 leading-relaxed">
-                Entre antes no grupo para receber a figurinha{' '}
+                Entre no canal para receber sua figurinha{' '}
                 <a
-                  href={publicState.groupInviteLink}
+                  href={publicState.channelInviteLink}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-semibold text-blue-400 hover:text-blue-300 underline decoration-blue-400/70 underline-offset-4 transition-colors"
                 >
                   aqui
                 </a>
-                {publicState.channelConfigured &&
-                publicState.channelBroadcastEnabled &&
-                publicState.channelInviteLink ? (
-                  <>
-                    {' '}ou siga o canal{' '}
-                    <a
-                      href={publicState.channelInviteLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-blue-400 hover:text-blue-300 underline decoration-blue-400/70 underline-offset-4 transition-colors"
-                    >
-                      aqui
-                    </a>
-                  </>
-                ) : null}
                 .
               </p>
             ) : (
               <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-300 leading-relaxed">
-                Entre antes no grupo para receber a figurinha
-                {publicState.groupConfigured && publicState.groupName
-                  ? ` (${publicState.groupName})`
-                  : ''}
-                .
+                Entre no canal
+                {publicState.channelName ? ` (${publicState.channelName})` : ''} para receber sua figurinha.
               </p>
             )}
           </div>
@@ -821,36 +777,10 @@ export function PublicHome({
               </div>
             )}
 
-            {/* Type Selector: With Audio vs Without Audio */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={handleSelectWithAudio}
-                className={`py-3 px-4 rounded-xl border text-xs sm:text-sm font-semibold transition-all duration-150 inline-flex items-center justify-center gap-2 whitespace-nowrap ${
-                  withAudio
-                    ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
-                    : 'bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
-                }`}
-              >
-                <Volume2 className="w-4 h-4 shrink-0" />
-                Com áudio
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setWithAudio(false);
-                  if (submitError) setSubmitError(null);
-                }}
-                className={`py-3 px-4 rounded-xl border text-xs sm:text-sm font-semibold transition-all duration-150 inline-flex items-center justify-center gap-2 whitespace-nowrap ${
-                  !withAudio
-                    ? 'bg-blue-600 border-blue-500 text-white shadow-sm'
-                    : 'bg-[#09090B] border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700'
-                }`}
-              >
-                <VolumeX className="w-4 h-4 shrink-0" />
-                Sem áudio
-              </button>
+            {/* Audio-only indicator */}
+            <div className="flex items-center justify-center gap-2 text-xs text-zinc-400 pt-0.5">
+              <Volume2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              <span>Todas as figurinhas são criadas somente com áudio</span>
             </div>
 
             {submitError && (
@@ -882,7 +812,7 @@ export function PublicHome({
                   ? inputMode === 'file'
                     ? `Enviando arquivo... ${uploadProgress}%`
                     : 'Enviando pedido...'
-                  : 'Fazer figurinha'}
+                  : 'Fazer figurinha com áudio'}
             </button>
 
             {/* Upload Progress Bar while sending local file */}
@@ -921,11 +851,7 @@ export function PublicHome({
                             : 'text-zinc-100'
                       }`}
                     >
-                      {formatCompactStatus(
-                        trackedJob,
-                        !publicState.groupConfigured &&
-                          Boolean(publicState.channelConfigured && publicState.channelBroadcastEnabled)
-                      )}
+                      {formatCompactStatus(trackedJob, 'canal')}
                     </span>
                   </div>
                   <button

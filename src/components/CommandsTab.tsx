@@ -102,10 +102,10 @@ export function CommandsTab({ adminToken, data, onStateUpdate }: CommandsTabProp
       <form onSubmit={handleSubmit} className="bg-[#121318] border border-zinc-800 rounded-xl p-6 space-y-6">
         <div className="pb-4 border-b border-zinc-800">
           <h2 className="text-lg font-semibold text-white">
-            Comandos do Grupo e Metadados EXIF
+            Comandos do Canal e Metadados EXIF
           </h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Funciona no grupo com o prefixo configurado ou com / (ex: !som ou /som) e define o nome do pacote nas figurinhas geradas pelo site e pelo grupo.
+            Funciona no chat/canal com o prefixo configurado ou com / (ex: !som ou /som) e define o nome do pacote nas figurinhas geradas pelo site e pelo canal.
           </p>
         </div>
 
@@ -180,7 +180,7 @@ export function CommandsTab({ adminToken, data, onStateUpdate }: CommandsTabProp
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1.5" htmlFor="cmd-sticker">
-              2. !fig — Figurinha animada de vídeo (sem áudio)
+              2. !fig — Atalho alternativo (também gera com áudio)
             </label>
             <input
               id="cmd-sticker"
@@ -206,7 +206,7 @@ export function CommandsTab({ adminToken, data, onStateUpdate }: CommandsTabProp
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1.5" htmlFor="cmd-activate">
-              Ativar / Pausar Grupo
+              Ativar / Pausar Canal
             </label>
             <input
               id="cmd-activate"
@@ -219,7 +219,7 @@ export function CommandsTab({ adminToken, data, onStateUpdate }: CommandsTabProp
 
           <div className="md:col-span-2">
             <label className="block text-xs font-medium text-zinc-300 mb-1.5" htmlFor="cmd-ban">
-              4. !ban — Remover membro do grupo (somente ADM, funciona em qualquer grupo)
+              4. !ban — Remover participante (somente ADM)
             </label>
             <input
               id="cmd-ban"

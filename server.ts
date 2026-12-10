@@ -196,7 +196,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
 
   app.post('/api/public/stickers', (req, res) => {
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
-    const withAudio = Boolean(req.body?.withAudio);
+    const withAudio = true;
     const requesterName =
       typeof req.body?.requesterName === 'string' ? req.body.requesterName.trim() : undefined;
 
@@ -222,7 +222,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         ? 429
         : /já está na fila|já enviou essa mesma figurinha|duplicad/i.test(message)
           ? 409
-          : /desconectado|Nenhum grupo|pausados|indisponível|não está disponível|atualização|manutenção/i.test(message)
+          : /desconectado|Nenhum (?:grupo|canal)|pausados|indisponível|não está disponível|atualização|manutenção/i.test(message)
             ? 503
             : 400;
       res.status(statusCode).json({ error: message });
@@ -271,8 +271,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
           throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
         }
 
-        const withAudioRaw = req.body?.withAudio;
-        const withAudio = withAudioRaw === true || withAudioRaw === 'true' || withAudioRaw === '1';
+        const withAudio = true;
 
         const requesterName =
           typeof req.body?.requesterName === 'string' ? req.body.requesterName.trim() : undefined;
@@ -299,7 +298,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
           ? 429
           : /já está na fila|já enviou essa mesma figurinha|duplicad/i.test(message)
             ? 409
-            : /desconectado|Nenhum grupo|pausados|indisponível|não está disponível|atualização|manutenção/i.test(message)
+            : /desconectado|Nenhum (?:grupo|canal)|pausados|indisponível|não está disponível|atualização|manutenção/i.test(message)
               ? 503
               : 400;
         res.status(statusCode).json({ error: message });
@@ -384,7 +383,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         try {
           parsed = new URL(normalized);
         } catch {
-          res.status(400).json({ error: 'Link de convite do grupo inválido.' });
+          res.status(400).json({ error: 'Link de convite do canal inválido.' });
           return;
         }
         const host = parsed.hostname.toLowerCase();
@@ -436,7 +435,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         body.maintenanceMode ? 'warn' : 'success',
         body.maintenanceMode
           ? 'Modo atualização ativado: novos pedidos pausados até o fim da fila.'
-          : 'Modo atualização desativado: novos pedidos liberados no site e no grupo.'
+          : 'Modo atualização desativado: novos pedidos liberados no site e no canal.'
       );
     }
     whatsappBot.emit('update', whatsappBot.getSnapshot());
@@ -476,7 +475,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   app.post('/api/admin/bot/lookup-group-link', requireAdmin, async (req, res) => {
     const inviteLink = typeof req.body?.inviteLink === 'string' ? req.body.inviteLink.trim() : '';
     if (!inviteLink) {
-      res.status(400).json({ error: 'Cole o link de convite do grupo do WhatsApp.' });
+      res.status(400).json({ error: 'Cole o link de convite do canal do WhatsApp.' });
       return;
     }
     try {
@@ -490,7 +489,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   app.post('/api/admin/bot/sync-group-link', requireAdmin, async (req, res) => {
     const inviteLink = typeof req.body?.inviteLink === 'string' ? req.body.inviteLink.trim() : '';
     if (!inviteLink) {
-      res.status(400).json({ error: 'Cole o link de convite do grupo do WhatsApp.' });
+      res.status(400).json({ error: 'Cole o link de convite do canal do WhatsApp.' });
       return;
     }
     try {
@@ -505,7 +504,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     const jid = typeof req.body?.jid === 'string' ? req.body.jid.trim() : '';
     const inviteLink = typeof req.body?.inviteLink === 'string' ? req.body.inviteLink.trim() : undefined;
     if (!jid || !jid.endsWith('@g.us')) {
-      res.status(400).json({ error: 'Selecione um grupo válido.' });
+      res.status(400).json({ error: 'Selecione um canal válido.' });
       return;
     }
     try {
@@ -518,7 +517,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
 
   app.delete('/api/admin/bot/target-group', requireAdmin, (_req, res) => {
     configStore.clearTargetGroup();
-    whatsappBot.addLog('info', 'Trava de grupo único removida. Bot pronto para sincronizar novo grupo.');
+    whatsappBot.addLog('info', 'Trava de canal removida. Bot pronto para sincronizar novo canal.');
     whatsappBot.emit('update', whatsappBot.getSnapshot());
     res.json(buildAdminStatePayload());
   });
@@ -613,12 +612,12 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   app.patch('/api/admin/groups/:jid', requireAdmin, (req, res) => {
     const jid = decodeURIComponent(req.params.jid);
     if (!jid.endsWith('@g.us')) {
-      res.status(400).json({ error: 'JID de grupo inválido.' });
+      res.status(400).json({ error: 'ID de canal inválido.' });
       return;
     }
     const current = configStore.get().groups.find((g) => g.jid === jid);
     if (!current) {
-      res.status(404).json({ error: 'Grupo não encontrado.' });
+      res.status(404).json({ error: 'Canal não encontrado.' });
       return;
     }
     const patch: { enabled?: boolean; welcomeEnabled?: boolean; name?: string } = {};

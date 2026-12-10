@@ -86,9 +86,9 @@ const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 
 export const DEFAULT_CONFIG: BotConfig = {
   botName: 'Neitan',
-  siteTitle: 'Crie figurinhas direto para o grupo',
+  siteTitle: 'Crie figurinhas com áudio',
   siteDescription:
-    'Envie um vídeo ou cole um link do TikTok, Instagram ou X (Twitter), faça sua figurinha com som e acompanhe sua posição na fila em tempo real.',
+    'Envie um vídeo ou cole um link do TikTok, Instagram ou X (Twitter) para fazer sua figurinha com áudio e acompanhar sua posição na fila em tempo real.',
   packName: 'Criado por Neitan',
   packAuthor: 'natansoarex',
   prefix: '!',
@@ -96,7 +96,7 @@ export const DEFAULT_CONFIG: BotConfig = {
   groupOnly: true,
   targetGroupJid: null,
   targetGroupName: '',
-  targetGroupInviteLink: 'https://chat.whatsapp.com/EvcrLt6kWm5CeGweZpIQKP?s=cl&p=i&iam=2',
+  targetGroupInviteLink: '',
   targetChannelJid: null,
   targetChannelName: '',
   targetChannelInviteLink: '',
@@ -109,7 +109,7 @@ export const DEFAULT_CONFIG: BotConfig = {
     audioSticker: ['som', 'a', 'audio'],
     sticker: ['fig', 'f', 's', 'video'],
     menu: ['menu', 'ajuda'],
-    activate: ['ativar', 'grupo'],
+    activate: ['ativar', 'canal'],
     ban: ['ban', 'banir', 'kick'],
   },
   optimization: {
@@ -213,11 +213,11 @@ export class ConfigStore {
           ? parsed.botName.trim()
           : DEFAULT_CONFIG.botName,
       siteTitle:
-        typeof parsed.siteTitle === 'string' && parsed.siteTitle.trim()
+        isCustomized && typeof parsed.siteTitle === 'string' && parsed.siteTitle.trim()
           ? parsed.siteTitle.trim()
           : DEFAULT_CONFIG.siteTitle,
       siteDescription:
-        typeof parsed.siteDescription === 'string' && parsed.siteDescription.trim()
+        isCustomized && typeof parsed.siteDescription === 'string' && parsed.siteDescription.trim()
           ? parsed.siteDescription.trim()
           : DEFAULT_CONFIG.siteDescription,
       packName:

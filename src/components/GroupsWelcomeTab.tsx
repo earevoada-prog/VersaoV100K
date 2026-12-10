@@ -62,6 +62,10 @@ export function GroupsWelcomeTab({
   const [channelInput, setChannelInput] = useState(
     config.targetChannelInviteLink || config.targetChannelJid || ''
   );
+  const [publicChannelInviteInput, setPublicChannelInviteInput] = useState(
+    config.targetChannelInviteLink || ''
+  );
+  const [savingChannelInviteLink, setSavingChannelInviteLink] = useState(false);
   const [channelPreview, setChannelPreview] = useState<ChannelLookupPreview | null>(null);
   const [searchingChannel, setSearchingChannel] = useState(false);
   const [syncingChannel, setSyncingChannel] = useState(false);
@@ -83,6 +87,7 @@ export function GroupsWelcomeTab({
   }, [config.targetGroupInviteLink]);
 
   useEffect(() => {
+    setPublicChannelInviteInput(config.targetChannelInviteLink || '');
     if (config.targetChannelInviteLink || config.targetChannelJid) {
       setChannelInput(config.targetChannelInviteLink || config.targetChannelJid || '');
     }
@@ -105,7 +110,7 @@ export function GroupsWelcomeTab({
     setErrorMsg(null);
     try {
       const next = await updateBotConfig(adminToken, {
-        siteTitle: siteTitle.trim() || 'Crie figurinhas direto para o grupo',
+        siteTitle: siteTitle.trim() || 'Crie figurinhas com áudio',
         siteDescription: siteDescription.trim(),
       });
       onStateUpdate(next);
@@ -127,7 +132,7 @@ export function GroupsWelcomeTab({
       const res = await lookupGroupByLink(adminToken, inviteLink);
       setLookupPreview(res.group);
       onStateUpdate(res.state);
-      setFeedback(`Grupo encontrado: "${res.group.name}" (${res.group.size} membros). Clique em "Usar e travar este grupo" para confirmar.`);
+      setFeedback(`Canal encontrado: "${res.group.name}" (${res.group.size} membros). Clique em "Usar e travar este canal" para confirmar.`);
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -146,7 +151,7 @@ export function GroupsWelcomeTab({
       setLookupPreview(null);
       onStateUpdate(next);
       setFeedback(
-        `Grupo "${next.config.targetGroupName}" sincronizado! Todas as figurinhas do site e comandos irão somente para ele.`
+        `Canal "${next.config.targetGroupName}" sincronizado! Todas as figurinhas do site e comandos irão somente para ele.`
       );
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -162,7 +167,7 @@ export function GroupsWelcomeTab({
     try {
       const next = await syncWhatsAppGroups(adminToken);
       onStateUpdate(next);
-      setFeedback(`Lista atualizada: ${next.config.groups.length} grupo(s) encontrado(s) nesta conta.`);
+      setFeedback(`Lista atualizada: ${next.config.groups.length} canal(is) encontrado(s) nesta conta.`);
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -178,7 +183,7 @@ export function GroupsWelcomeTab({
       setLookupPreview(null);
       setInviteLink(next.config.targetGroupInviteLink || '');
       onStateUpdate(next);
-      setFeedback(`Grupo "${next.config.targetGroupName}" selecionado para receber todas as figurinhas.`);
+      setFeedback(`Canal "${next.config.targetGroupName}" selecionado para receber todas as figurinhas.`);
     } catch (err) {
       setErrorMsg((err as Error).message);
     }
@@ -196,13 +201,35 @@ export function GroupsWelcomeTab({
       onStateUpdate(next);
       setFeedback(
         next.config.targetGroupInviteLink
-          ? 'Link público do grupo salvo para o botão "Entrar no grupo" do site.'
-          : 'Link público do grupo removido.'
+          ? 'Link do canal salvo.'
+          : 'Link do canal removido.'
       );
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
       setSavingInviteLink(false);
+    }
+  }
+
+  async function handleSavePublicChannelInviteLink(e: FormEvent) {
+    e.preventDefault();
+    setSavingChannelInviteLink(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const next = await updateBotConfig(adminToken, {
+        targetChannelInviteLink: publicChannelInviteInput.trim(),
+      });
+      onStateUpdate(next);
+      setFeedback(
+        next.config.targetChannelInviteLink
+          ? 'Link público do canal salvo para o botão azul "aqui" no site.'
+          : 'Link público do canal removido.'
+      );
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setSavingChannelInviteLink(false);
     }
   }
 
@@ -214,7 +241,7 @@ export function GroupsWelcomeTab({
       onStateUpdate(next);
       setInviteLink('');
       setLookupPreview(null);
-      setFeedback('Grupo desvinculado. Cole outro link ou busque um grupo acima.');
+      setFeedback('Canal desvinculado. Cole outro link ou busque um canal acima.');
     } catch (err) {
       setErrorMsg((err as Error).message);
     }
@@ -230,7 +257,7 @@ export function GroupsWelcomeTab({
       const v = res.verification;
       if (v.isAdminOnly && !v.isAdmin) {
         setErrorMsg(
-          `Grupo "${v.name}" encontrado (${v.participantCount} membros), mas está fechado só para administradores e o bot não é admin.`
+          `Canal "${v.name}" encontrado (${v.participantCount} membros), mas está fechado só para administradores e o bot não é admin.`
         );
       } else {
         setFeedback(
@@ -257,7 +284,7 @@ export function GroupsWelcomeTab({
       onStateUpdate(next);
       setFeedback(
         nextValue
-          ? 'Limpeza automática de conversas no privado ativada (roda em segundo plano sem atrasar o grupo).'
+          ? 'Limpeza automática de conversas no privado ativada (roda em segundo plano sem atrasar o canal).'
           : 'Limpeza automática de conversas no privado desativada.'
       );
     } catch (err) {
@@ -431,7 +458,7 @@ export function GroupsWelcomeTab({
               maxLength={120}
               value={siteTitle}
               onChange={(e) => setSiteTitle(e.target.value)}
-              placeholder="Crie figurinhas direto para o grupo"
+              placeholder="Crie figurinhas com áudio"
               className="w-full px-3.5 py-2.5 text-sm bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
             />
           </div>
@@ -470,10 +497,10 @@ export function GroupsWelcomeTab({
           </div>
           <div>
             <h2 className="text-base font-semibold text-white">
-              Link do Grupo e Buscar Grupo
+              Link de Convite e Buscar Canal Secundário
             </h2>
             <p className="text-xs text-zinc-400 mt-1">
-              Cole o link de convite do grupo do WhatsApp para <strong className="text-zinc-200">buscar</strong> os dados do grupo ou <strong className="text-zinc-200">sincronizar</strong> na hora. Todas as figurinhas criadas no site vão direto para esse grupo.
+              Opcional: cole um link de convite (<span className="font-mono text-zinc-300">chat.whatsapp.com</span>) para <strong className="text-zinc-200">buscar</strong> ou <strong className="text-zinc-200">sincronizar</strong> um canal de comunidade como destino adicional.
             </p>
           </div>
         </div>
@@ -484,7 +511,7 @@ export function GroupsWelcomeTab({
               type="text"
               value={inviteLink}
               onChange={(e) => setInviteLink(e.target.value)}
-              placeholder="https://chat.whatsapp.com/SeuLinkDoGrupoAqui"
+              placeholder="https://chat.whatsapp.com/SeuLinkDoCanalAqui"
               className="flex-1 min-w-0 px-3.5 py-2.5 text-sm font-mono bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
             />
             <button
@@ -494,7 +521,7 @@ export function GroupsWelcomeTab({
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#09090B] hover:bg-zinc-900 disabled:opacity-50 border border-zinc-800 text-zinc-200 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <Search className={`w-4 h-4 ${searchingLink ? 'animate-pulse' : ''}`} />
-              {searchingLink ? 'Buscando...' : 'Buscar grupo'}
+              {searchingLink ? 'Buscando...' : 'Buscar canal'}
             </button>
             <button
               type="submit"
@@ -502,13 +529,13 @@ export function GroupsWelcomeTab({
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-4 h-4 ${syncingLink ? 'animate-spin' : ''}`} />
-              {syncingLink ? 'Sincronizando...' : 'Sincronizar grupo'}
+              {syncingLink ? 'Sincronizando...' : 'Sincronizar canal'}
             </button>
           </form>
 
           {!isConnected && (
             <p className="text-xs text-amber-300">
-              Conecte o WhatsApp na aba <strong className="text-amber-200">Conexão e Fila</strong> para buscar ou sincronizar grupos.
+              Conecte o WhatsApp na aba <strong className="text-amber-200">Conexão e Fila</strong> para buscar ou sincronizar canais.
             </p>
           )}
 
@@ -516,7 +543,7 @@ export function GroupsWelcomeTab({
             <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-zinc-400">
-                  Grupo encontrado pelo link
+                  Canal encontrado pelo link
                 </p>
                 <p className="text-sm font-semibold text-white mt-0.5 truncate">
                   {lookupPreview.name}
@@ -524,8 +551,8 @@ export function GroupsWelcomeTab({
                 <p className="text-xs text-zinc-400 font-mono mt-0.5">
                   {lookupPreview.size} membro(s) ·{' '}
                   {lookupPreview.alreadyJoined
-                    ? 'Bot já está no grupo'
-                    : 'Entra no grupo ao sincronizar'}
+                    ? 'Bot já está no canal'
+                    : 'Entra no canal ao sincronizar'}
                 </p>
               </div>
               <button
@@ -538,7 +565,7 @@ export function GroupsWelcomeTab({
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Usar e travar este grupo
+                Usar e travar este canal
               </button>
             </div>
           )}
@@ -551,11 +578,11 @@ export function GroupsWelcomeTab({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-white truncate">
-                        {config.targetGroupName || lockedGroup?.name || 'Grupo Sincronizado'}
+                        {config.targetGroupName || lockedGroup?.name || 'Canal Sincronizado'}
                       </span>
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300">
                         <Lock className="w-3 h-3" />
-                        Exclusivo neste grupo
+                        Exclusivo neste canal
                       </span>
                     </div>
                     <p className="text-xs font-mono text-zinc-400 mt-0.5 truncate">
@@ -587,7 +614,7 @@ export function GroupsWelcomeTab({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-950/60 hover:bg-emerald-900/60 disabled:opacity-50 border border-emerald-700/70 text-emerald-200 rounded-lg whitespace-nowrap"
                   >
                     <CheckCircle2 className={`w-3.5 h-3.5 ${verifyingGroup ? 'animate-pulse' : ''}`} />
-                    {verifyingGroup ? 'Verificando...' : 'Verificar grupo'}
+                    {verifyingGroup ? 'Verificando...' : 'Verificar canal'}
                   </button>
 
                   <button
@@ -603,14 +630,14 @@ export function GroupsWelcomeTab({
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-zinc-400">
-              Nenhum grupo travado no momento. Cole o link acima e clique em <strong className="text-zinc-200">Buscar grupo</strong> ou <strong className="text-zinc-200">Sincronizar grupo</strong>, ou busque nos grupos já conectados abaixo.
+              Nenhum canal secundário travado no momento. Cole o link acima e clique em <strong className="text-zinc-200">Buscar canal</strong> ou <strong className="text-zinc-200">Sincronizar canal</strong>, ou busque nos canais já conectados abaixo.
             </div>
           )}
 
-          {/* Always-available public group invite link setting */}
+          {/* Optional internal/channel invite link setting */}
           <form onSubmit={handleSavePublicInviteLink} className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-2">
             <label htmlFor="public-invite-link" className="block text-xs font-medium text-zinc-300">
-              Link público de convite do grupo (ativa o link azul "aqui" no site)
+              Link de convite de comunidade (opcional — apenas referência interna)
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
@@ -627,20 +654,20 @@ export function GroupsWelcomeTab({
                 className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg whitespace-nowrap shrink-0"
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingInviteLink ? 'Salvando...' : 'Salvar link público'}
+                {savingInviteLink ? 'Salvando...' : 'Salvar link'}
               </button>
             </div>
           </form>
 
-          {/* Search participating groups from connected WhatsApp account */}
+          {/* Search participating channels from connected WhatsApp account */}
           <div className="pt-3 border-t border-zinc-800 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-zinc-200">
-                  Buscar grupos da conta conectada
+                  Buscar canais da conta conectada
                 </p>
                 <p className="text-xs text-zinc-400">
-                  Liste os grupos em que seu WhatsApp já participa e selecione com 1 clique.
+                  Liste os chats de comunidade em que seu WhatsApp já participa e selecione com 1 clique.
                 </p>
               </div>
               <button
@@ -650,7 +677,7 @@ export function GroupsWelcomeTab({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-white rounded-lg whitespace-nowrap shrink-0"
               >
                 <Users className="w-3.5 h-3.5" />
-                {searchingAccountGroups ? 'Buscando grupos...' : 'Buscar grupos da conta'}
+                {searchingAccountGroups ? 'Buscando canais...' : 'Buscar canais da conta'}
               </button>
             </div>
 
@@ -660,13 +687,13 @@ export function GroupsWelcomeTab({
                   type="search"
                   value={groupFilter}
                   onChange={(e) => setGroupFilter(e.target.value)}
-                  placeholder="Filtrar grupo pelo nome..."
+                  placeholder="Filtrar canal pelo nome..."
                   className="w-full px-3 py-2 text-xs bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
                 />
                 <div className="divide-y divide-zinc-800 border border-zinc-800 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
                   {filteredGroups.length === 0 ? (
                     <p className="px-4 py-3 text-xs text-zinc-400 bg-[#09090B]">
-                      Nenhum grupo encontrado para &ldquo;{groupFilter}&rdquo;.
+                      Nenhum canal encontrado para &ldquo;{groupFilter}&rdquo;.
                     </p>
                   ) : (
                     filteredGroups.map((grp) => {
@@ -847,14 +874,39 @@ export function GroupsWelcomeTab({
                 </div>
               </div>
               <p className="text-xs text-zinc-400 leading-relaxed">
-                Sempre que uma figurinha for enviada, ela também é publicada automaticamente neste canal (com áudio ou normal).
+                Sempre que uma figurinha for enviada, ela também é publicada automaticamente neste canal (somente com áudio).
               </p>
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-zinc-400">
-              Nenhum canal vinculado ainda. Cole o link do seu canal acima e clique em <strong className="text-zinc-200">Sincronizar canal</strong> para divulgar as figurinhas lá também.
+              Nenhum canal vinculado ainda. Cole o link do seu canal acima e clique em <strong className="text-zinc-200">Sincronizar canal</strong> para publicar as figurinhas lá também.
             </div>
           )}
+
+          {/* Always-available public channel invite link setting */}
+          <form onSubmit={handleSavePublicChannelInviteLink} className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-2">
+            <label htmlFor="public-channel-invite-link" className="block text-xs font-medium text-zinc-300">
+              Link público do canal (ativa o link azul &ldquo;aqui&rdquo; no site para entrar no canal)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="public-channel-invite-link"
+                type="text"
+                value={publicChannelInviteInput}
+                onChange={(e) => setPublicChannelInviteInput(e.target.value)}
+                placeholder="https://whatsapp.com/channel/..."
+                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-[#121318] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+              />
+              <button
+                type="submit"
+                disabled={savingChannelInviteLink}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg whitespace-nowrap shrink-0"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingChannelInviteLink ? 'Salvando...' : 'Salvar link do canal'}
+              </button>
+            </div>
+          </form>
         </div>
       </section>
 

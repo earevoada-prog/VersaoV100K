@@ -105,7 +105,7 @@ export function injectWhatsAppExif(
   webpBuffer: Buffer,
   packName: string,
   packAuthor: string,
-  forceOverwriteAnmf = false,
+  _forceOverwriteAnmf = false,
   soundSha256?: string
 ): Buffer {
   if (webpBuffer.subarray(0, 4).toString('ascii') !== 'RIFF' || webpBuffer.subarray(8, 12).toString('ascii') !== 'WEBP') {
@@ -152,8 +152,8 @@ export function injectWhatsAppExif(
       chunks.push({ id, data: Buffer.from(data) });
     } else if (id === 'ANIM') {
       isAnimated = true;
-      // FFmpeg writes 0xFFFFFFFF (solid white) canvas background; force 0x00000000 (transparent)
-      // so frame disposal, alpha blending, or contain padding never flashes white artifacts.
+      // FFmpeg writes 0xFFFFFFFF (solid white) canvas background; use 0x00000000 (transparent)
+      // while preserving each ANMF frame's native delta blend/dispose flags untouched.
       const animBuf = Buffer.from(data);
       if (animBuf.length >= 4) {
         animBuf[0] = 0x00;
@@ -168,18 +168,13 @@ export function injectWhatsAppExif(
         if (data.includes(alphTag) || data.includes(vp8lTag)) {
           hasAlpha = true;
         }
-        if (data.length >= 16) {
-          const anmfBuf = Buffer.from(data);
-          // Bit 1 (0x02) = Do not blend (prevents white background flash or alpha ghosting).
-          // Bit 0 (0x01) = Dispose to transparent bg (0x00000000) when transparent/contain; clear for full-canvas cover.
-          anmfBuf[15] = forceOverwriteAnmf ? anmfBuf[15] | 0x03 : (anmfBuf[15] & ~0x01) | 0x02;
-          chunks.push({ id, data: anmfBuf });
-          offset = dataStart + size + (size % 2);
-          continue;
-        }
+        // Preserve libwebp_anim's native ANMF blend/dispose flags so delta sub-rectangles
+        // never erase unchanged regions of the previous frame (prevents visual streaks/"mechas").
+        chunks.push({ id, data });
+      } else {
+        if (id === 'ALPH' || id === 'VP8L') hasAlpha = true;
+        chunks.push({ id, data });
       }
-      if (id === 'ALPH' || id === 'VP8L') hasAlpha = true;
-      chunks.push({ id, data });
     }
 
     offset = dataStart + size + (size % 2);
@@ -188,7 +183,7 @@ export function injectWhatsAppExif(
   if (vp8xIndex !== -1) {
     const updated = chunks[vp8xIndex].data;
     if (updated.length >= 1) {
-      let flags = (updated[0] & ~0x12) | 0x08;
+      let flags = updated[0] | 0x08;
       if (isAnimated) flags |= 0x02;
       if (hasAlpha) flags |= 0x10;
       updated[0] = flags;
@@ -422,14 +417,14 @@ function buildSquareFilter(
   fps: number | null,
   innerSize = 512
 ): string {
-  const safeInner = Math.max(320, Math.min(512, Math.round(innerSize / 2) * 2));
-  const scaler = fps ? 'bicubic' : 'lanczos';
+  const safeInner = Math.max(352, Math.min(512, Math.round(innerSize / 2) * 2));
+  const scaler = 'lanczos';
 
   let base: string;
   if (framing === 'contain') {
     base = `scale=${safeInner}:${safeInner}:force_original_aspect_ratio=decrease:flags=${scaler},setsar=1,format=yuva420p,pad=512:512:(512-iw)/2:(512-ih)/2:color=0x00000000`;
   } else if (safeInner < 512) {
-    base = `crop=trunc(min(iw\\,ih)/2)*2:trunc(min(iw\\,ih)/2)*2,scale=${safeInner}:${safeInner}:flags=${scaler},scale=512:512:flags=fast_bilinear,setsar=1,format=yuv420p`;
+    base = `crop=trunc(min(iw\\,ih)/2)*2:trunc(min(iw\\,ih)/2)*2,scale=${safeInner}:${safeInner}:flags=${scaler},scale=512:512:flags=${scaler},setsar=1,format=yuv420p`;
   } else {
     base = `crop=trunc(min(iw\\,ih)/2)*2:trunc(min(iw\\,ih)/2)*2,scale=512:512:flags=${scaler},setsar=1,format=yuv420p`;
   }
@@ -539,9 +534,9 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
       const useSeparateAudio = hasValidAudioFile;
       const hasAnyAudio = probe.hasAudio || useSeparateAudio;
 
-      // Audio Protection when withAudio (!som) is requested: must be a video with an audio track
+      // Audio Protection: all stickers require a video with an audio track
       if (opts.withAudio && (!probe.isAnimated || !hasAnyAudio)) {
-        throw new Error('Proteção de áudio: envie um vídeo que tenha áudio para usar este comando.');
+        throw new Error('Proteção de áudio: todas as figurinhas são somente com áudio — envie um vídeo que tenha som.');
       }
 
       const targetMaxBytes = Math.max(80, Math.min(495, opts.optimization.targetMaxKb || 495)) * 1024;
@@ -808,13 +803,13 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
               '-map',
               '0:v:0',
               '-vf',
-              'scale=512:512:force_original_aspect_ratio=decrease:flags=bicubic,pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1,format=yuv420p',
+              "scale='min(1080,trunc(iw/2)*2)':'min(1080,trunc(ih/2)*2)':force_original_aspect_ratio=decrease:flags=lanczos,pad=ceil(iw/2)*2:ceil(ih/2)*2,setsar=1,format=yuv420p",
               '-c:v',
               'libx264',
               '-preset',
               'ultrafast',
               '-crf',
-              '20',
+              '17',
               ...(opts.withAudio && !useSeparateAudio
                 ? ['-map', '0:a:0?', '-af', 'aresample=48000', '-c:a', 'aac', '-ac', '1', '-ar', '48000']
                 : ['-an']),
@@ -894,69 +889,90 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           return { webp, audio };
         };
 
-        // Tuned for Render Free Tier (0.1 vCPU): hit <=495KB on 1st pass ~90% of the time with crisp 512px quality,
-        // with progressive fallbacks so heavy/noisy 10s videos always fit within WhatsApp's 500KB limit.
+        // Prioritize true 512x512 HD with Lanczos + compressionLevel 4 across primary passes,
+        // stepping quality cleanly inside 512x512 before gently lowering innerSize on extreme noise/10s clips.
         const passes: EncodePass[] =
           clampedDuration <= 3.5
             ? [
-                { fps: 12, quality: 68, duration: clampedDuration, compressionLevel: 0, innerSize: 512 },
-                { fps: 11, quality: 58, duration: clampedDuration, compressionLevel: 1, innerSize: 480 },
-                { fps: 10, quality: 52, duration: clampedDuration, compressionLevel: 2, innerSize: 432 },
-                { fps: 8, quality: 45, duration: clampedDuration, compressionLevel: 2, innerSize: 384 },
-                { fps: 6, quality: 36, duration: clampedDuration, compressionLevel: 3, innerSize: 320 },
+                { fps: 14, quality: 84, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                { fps: 12, quality: 74, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                { fps: 10, quality: 62, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                { fps: 9, quality: 52, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
+                { fps: 8, quality: 40, duration: clampedDuration, compressionLevel: 5, innerSize: 432 },
+                { fps: 6, quality: 32, duration: Math.min(clampedDuration, 3.0), compressionLevel: 5, innerSize: 384 },
               ]
             : clampedDuration <= 6.0
               ? [
-                  { fps: 10, quality: 62, duration: clampedDuration, compressionLevel: 0, innerSize: 512 },
-                  { fps: 9, quality: 55, duration: clampedDuration, compressionLevel: 1, innerSize: 480 },
-                  { fps: 8, quality: 50, duration: clampedDuration, compressionLevel: 2, innerSize: 432 },
-                  { fps: 7, quality: 44, duration: clampedDuration, compressionLevel: 2, innerSize: 384 },
+                  { fps: 11, quality: 76, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                  { fps: 10, quality: 66, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                  { fps: 9, quality: 56, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                  { fps: 8, quality: 46, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
+                  {
+                    fps: 7,
+                    quality: 38,
+                    duration: Math.min(clampedDuration, 5.2),
+                    compressionLevel: 5,
+                    innerSize: 432,
+                  },
                   {
                     fps: 6,
-                    quality: 36,
-                    duration: Math.min(clampedDuration, 5.0),
-                    compressionLevel: 3,
-                    innerSize: 320,
+                    quality: 30,
+                    duration: Math.min(clampedDuration, 4.2),
+                    compressionLevel: 5,
+                    innerSize: 368,
                   },
                 ]
               : clampedDuration <= 8.0
                 ? [
-                    { fps: 9, quality: 58, duration: clampedDuration, compressionLevel: 1, innerSize: 512 },
-                    { fps: 8, quality: 53, duration: clampedDuration, compressionLevel: 1, innerSize: 464 },
-                    { fps: 7, quality: 48, duration: clampedDuration, compressionLevel: 2, innerSize: 416 },
-                    { fps: 6, quality: 42, duration: clampedDuration, compressionLevel: 3, innerSize: 368 },
+                    { fps: 10, quality: 70, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                    { fps: 9, quality: 60, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                    { fps: 8, quality: 50, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
                     {
-                      fps: 5,
-                      quality: 34,
-                      duration: Math.min(clampedDuration, 5.5),
-                      compressionLevel: 3,
-                      innerSize: 320,
+                      fps: 7,
+                      quality: 42,
+                      duration: Math.min(clampedDuration, 7.0),
+                      compressionLevel: 5,
+                      innerSize: 432,
                     },
-                  ]
-                : [
-                    { fps: 8, quality: 56, duration: clampedDuration, compressionLevel: 1, innerSize: 512 },
-                    { fps: 8, quality: 52, duration: clampedDuration, compressionLevel: 1, innerSize: 464 },
-                    { fps: 7, quality: 48, duration: clampedDuration, compressionLevel: 2, innerSize: 416 },
                     {
                       fps: 6,
-                      quality: 42,
-                      duration: Math.min(clampedDuration, 8.0),
-                      compressionLevel: 3,
-                      innerSize: 368,
-                    },
-                    {
-                      fps: 5,
                       quality: 34,
                       duration: Math.min(clampedDuration, 5.5),
-                      compressionLevel: 3,
-                      innerSize: 320,
+                      compressionLevel: 5,
+                      innerSize: 384,
                     },
                     {
                       fps: 5,
                       quality: 28,
-                      duration: Math.min(clampedDuration, 3.8),
-                      compressionLevel: 4,
-                      innerSize: 320,
+                      duration: Math.min(clampedDuration, 4.0),
+                      compressionLevel: 5,
+                      innerSize: 352,
+                    },
+                  ]
+                : [
+                    { fps: 9, quality: 68, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                    { fps: 8, quality: 58, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                    { fps: 8, quality: 48, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
+                    {
+                      fps: 7,
+                      quality: 42,
+                      duration: Math.min(clampedDuration, 8.5),
+                      compressionLevel: 5,
+                      innerSize: 432,
+                    },
+                    {
+                      fps: 6,
+                      quality: 34,
+                      duration: Math.min(clampedDuration, 6.2),
+                      compressionLevel: 5,
+                      innerSize: 384,
+                    },
+                    {
+                      fps: 5,
+                      quality: 28,
+                      duration: Math.min(clampedDuration, 4.2),
+                      compressionLevel: 5,
+                      innerSize: 352,
                     },
                   ];
 
@@ -968,7 +984,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
         }
         if (opts.withAudio && !(await verifyExtractedOggHasSound(outOggPath, signal))) {
           throw new Error(
-            'Proteção de áudio (vídeo mudo): a trilha de áudio deste vídeo está completamente sem som. Use o modo sem áudio ou envie um vídeo com som.'
+            'Proteção de áudio (vídeo mudo): a trilha de áudio deste vídeo está completamente sem som. Envie um vídeo com som para criar a figurinha.'
           );
         }
 
@@ -977,9 +993,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
 
         if (rawWebp.length > targetRawMaxBytes) {
           const ratio = rawWebp.length / Math.max(1, targetRawMaxBytes);
-          let startIdx = 1;
-          if (ratio > 1.6) startIdx = Math.min(3, passes.length - 1);
-          else if (ratio > 1.25) startIdx = Math.min(2, passes.length - 1);
+          const startIdx = ratio > 1.85 ? Math.min(2, passes.length - 1) : 1;
 
           for (let i = startIdx; i < passes.length; i++) {
             throwIfAborted(signal);
@@ -996,7 +1010,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           try {
             safeUnlinkLocal(outWebpPath);
             const padSec = Math.max(1, Math.min(10, finalDuration || 1));
-            const baseVf = buildSquareFilter(opts.framing, 8, 448);
+            const baseVf = buildSquareFilter(opts.framing, 10, 512);
             await execFileAsync(
               'ffmpeg',
               [
@@ -1019,9 +1033,9 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
                 '-preset',
                 'default',
                 '-compression_level',
-                '1',
+                '4',
                 '-q:v',
-                '52',
+                '82',
                 '-vsync',
                 'cfr',
                 outWebpPath,
@@ -1109,23 +1123,26 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           soundSha256
         );
 
-        // Hard safety check: if EXIF pushed WebP slightly past targetMaxBytes, run one final compact pass
+        // Hard safety check: if EXIF pushed WebP slightly past targetMaxBytes, step gently without destroying HD quality
         if (webpBuffer.length > targetMaxBytes) {
-          const compactDur = Math.min(finalDuration || 3.5, 3.0);
-          const compactRetry = await encodeWebpPass(
-            { fps: 5, quality: 24, duration: compactDur, compressionLevel: 4, innerSize: 320 },
-            false
-          );
-          finalDuration = compactDur;
-          const compacted = injectWhatsAppExif(
-            compactRetry.webp,
-            opts.packName,
-            opts.packAuthor,
-            usedOverwriteContain,
-            soundSha256
-          );
-          if (compacted.length <= webpBuffer.length) {
-            webpBuffer = compacted;
+          const compactDur = Math.min(finalDuration || 3.5, 3.2);
+          for (const compactOpt of [
+            { fps: 7, quality: 44, duration: compactDur, compressionLevel: 5, innerSize: 448 },
+            { fps: 5, quality: 28, duration: Math.min(compactDur, 2.8), compressionLevel: 5, innerSize: 368 },
+          ]) {
+            const compactRetry = await encodeWebpPass(compactOpt, false);
+            finalDuration = compactOpt.duration;
+            const compacted = injectWhatsAppExif(
+              compactRetry.webp,
+              opts.packName,
+              opts.packAuthor,
+              usedOverwriteContain,
+              soundSha256
+            );
+            if (compacted.length < webpBuffer.length) {
+              webpBuffer = compacted;
+            }
+            if (webpBuffer.length <= targetMaxBytes) break;
           }
         }
 

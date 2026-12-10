@@ -93,9 +93,9 @@ export function RenderOptTab({ adminToken, data, onStateUpdate }: RenderOptTabPr
 
   const architectureMap = [
     {
-      node: '1. Entrada Site / Grupo',
+      node: '1. Entrada Site / Canal',
       file: 'whatsappBot.ts',
-      desc: 'Recebe links do site (TikTok, IG, X) ou comandos do grupo travado, validando SSRF e cooldown.',
+      desc: 'Recebe links do site (TikTok, IG, X) ou pedidos do canal, validando SSRF e cooldown.',
       metric: `${config.stats.totalStickers} figurinhas`,
     },
     {
@@ -117,9 +117,9 @@ export function RenderOptTab({ adminToken, data, onStateUpdate }: RenderOptTabPr
       metric: config.stats.avgEncodeMs > 0 ? `${config.stats.avgEncodeMs} ms médio` : 'Aguardando',
     },
     {
-      node: '5. Entrega no Grupo',
+      node: '5. Entrega no Canal',
       file: 'whatsappBot.ts',
-      desc: 'Upload paralelo antes do envio, entrega StickerMessage no grupo e limpa /tmp.',
+      desc: 'Upload paralelo antes do envio, entrega StickerMessage no canal e limpa /tmp.',
       metric: config.stats.avgSendMs > 0 ? `${config.stats.avgSendMs} ms médio` : 'Aguardando',
     },
   ];
@@ -235,7 +235,7 @@ export function RenderOptTab({ adminToken, data, onStateUpdate }: RenderOptTabPr
                 Mapa do Sistema e Gargalos por Etapa
               </h2>
               <p className="text-xs text-zinc-400">
-                Fluxo completo do pedido web ou arquivo local até a entrega no grupo com até 3 tentativas automáticas
+                Fluxo completo do pedido web ou arquivo local até a entrega no canal com até 3 tentativas automáticas
               </p>
             </div>
           </div>
@@ -296,7 +296,7 @@ export function RenderOptTab({ adminToken, data, onStateUpdate }: RenderOptTabPr
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-                Controla o volume total de figurinhas enviadas no grupo e espaça envios em rajada para evitar bloqueio ou queda do número.
+                Controla o volume total de figurinhas enviadas no canal e espaça envios em rajada para evitar bloqueio ou queda do número.
               </p>
             </div>
           </div>

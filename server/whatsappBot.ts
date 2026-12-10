@@ -4178,7 +4178,7 @@ class WhatsAppBotManager extends EventEmitter {
           jid,
           {
             text: updated.enabled
-              ? `Grupo *${group.name}* ativado! Envie um *vídeo* (ou link do Instagram, TikTok ou X) com *${cfg.prefix}${cfg.commands.audioSticker[0]}* (com áudio) ou *${cfg.prefix}${cfg.commands.sticker[0]}* (sem áudio).`
+              ? `Grupo *${group.name}* ativado! Envie um *vídeo com áudio* (ou link do Instagram, TikTok ou X) com *${cfg.prefix}${cfg.commands.audioSticker[0]}* ou *${cfg.prefix}${cfg.commands.sticker[0]}* para criar sua figurinha com som.`
               : `Bot pausado no grupo *${group.name}*.`,
           },
           { quoted: msg, useCachedGroupMetadata: true }
@@ -4200,12 +4200,11 @@ class WhatsAppBotManager extends EventEmitter {
       const menuText = [
         `*${cfg.botName}* — Ajuda`,
         '',
-        `• *${cfg.prefix}${cfg.commands.audioSticker[0]}* ou */${cfg.commands.audioSticker[0]}* (+ vídeo ou link) → Figurinha animada *com som*`,
-        `• *${cfg.prefix}${cfg.commands.sticker[0]}* ou */${cfg.commands.sticker[0]}* (+ vídeo ou link) → Figurinha animada *sem som*`,
+        `• *${cfg.prefix}${cfg.commands.audioSticker[0]}* ou *${cfg.prefix}${cfg.commands.sticker[0]}* (+ vídeo ou link) → Figurinha animada *com som*`,
         `• *${cfg.prefix}${cfg.commands.ban?.[0] || 'ban'} @pessoa* → Banir participante do grupo (somente ADM)`,
         `• *${cfg.prefix}${cfg.commands.menu[0]}* → Ver esta ajuda`,
         '',
-        'Aceitamos apenas *vídeos* (arquivos ou links do *Instagram*, *TikTok* e *X*). Fotos, GIFs e figurinhas não são aceitos.',
+        'Todas as figurinhas são criadas exclusivamente *com áudio* a partir de *vídeos* (arquivos ou links do *Instagram*, *TikTok* e *X*). Fotos, GIFs e figurinhas não são aceitos.',
       ].join('\n');
       await this.withGroupSendLock(jid, () =>
         sock.sendMessage(jid, { text: menuText }, { quoted: msg, useCachedGroupMetadata: true })
@@ -4277,7 +4276,7 @@ class WhatsAppBotManager extends EventEmitter {
           sock.sendMessage(
             jid,
             {
-              text: `Apenas vídeos são aceitos! Fotos, GIFs e figurinhas não são permitidos — envie um *vídeo* junto com *${cfg.prefix}${cfg.commands.audioSticker[0]}* (com som) ou *${cfg.prefix}${cfg.commands.sticker[0]}* (sem som).`,
+              text: `Apenas vídeos com áudio são aceitos! Fotos, GIFs e figurinhas não são permitidos — envie um *vídeo com som* junto com *${cfg.prefix}${cfg.commands.audioSticker[0]}*.`,
             },
             { quoted: msg, useCachedGroupMetadata: true }
           )
@@ -4286,16 +4285,17 @@ class WhatsAppBotManager extends EventEmitter {
       }
     }
 
+    const enforcedAudio = true;
     let sourceKey: string | undefined;
     let dedupKey: string | undefined;
     if (socialUrl) {
       sourceKey = `link:${canonicalizeSocialUrlForDedup(socialUrl)}`;
-      dedupKey = `${sourceKey}|audio:${isAudioCmd ? 1 : 0}`;
+      dedupKey = `${sourceKey}|audio:${enforcedAudio ? 1 : 0}`;
     } else if (mediaMsg) {
       const mediaSha = extractWaMediaSha256(mediaMsg);
       if (mediaSha) {
         sourceKey = `wa:${mediaSha}`;
-        dedupKey = `${sourceKey}|audio:${isAudioCmd ? 1 : 0}`;
+        dedupKey = `${sourceKey}|audio:${enforcedAudio ? 1 : 0}`;
       }
     }
 
@@ -4381,7 +4381,7 @@ class WhatsAppBotManager extends EventEmitter {
       socialUrl,
       mediaMsg,
       originalFileName: docFileName,
-      withAudio: isAudioCmd,
+      withAudio: enforcedAudio,
       framing: cfg.defaultFraming,
       sourceKey,
       dedupKey,
@@ -4427,14 +4427,14 @@ class WhatsAppBotManager extends EventEmitter {
     const hasGroupTarget = Boolean(cfg.targetGroupJid);
     const hasChannelTarget = Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled);
     if (!hasGroupTarget && !hasChannelTarget) {
-      throw new Error('O grupo ou canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.');
+      throw new Error('O canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.');
     }
 
     const groupRecord = cfg.targetGroupJid
       ? cfg.groups.find((g) => g.jid === cfg.targetGroupJid)
       : undefined;
     if (hasGroupTarget && groupRecord && !groupRecord.enabled) {
-      throw new Error('Os pedidos para este grupo estão pausados temporariamente.');
+      throw new Error('Os pedidos para este canal estão pausados temporariamente.');
     }
     const primaryTargetJid = (cfg.targetGroupJid || cfg.targetChannelJid)!;
 
@@ -4461,8 +4461,9 @@ class WhatsAppBotManager extends EventEmitter {
       );
     }
 
+    const withAudio = true;
     const sourceKey = `link:${canonicalizeSocialUrlForDedup(check.url.toString())}`;
-    const dedupKey = `${sourceKey}|audio:${params.withAudio ? 1 : 0}`;
+    const dedupKey = `${sourceKey}|audio:1`;
     if (this.findActiveDuplicateJob(dedupKey, undefined, sourceKey, primaryTargetJid)) {
       throw new Error('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega.');
     }
@@ -4486,7 +4487,7 @@ class WhatsAppBotManager extends EventEmitter {
     const jobId = `web_${crypto.randomBytes(6).toString('hex')}`;
     const createdAt = new Date().toISOString();
     const groupName = hasGroupTarget
-      ? cfg.targetGroupName || groupRecord?.name || 'Grupo Oficial'
+      ? cfg.targetGroupName || groupRecord?.name || 'Canal Oficial'
       : cfg.targetChannelName || 'Canal Oficial';
 
     const job: InternalQueueJob = {
@@ -4496,13 +4497,13 @@ class WhatsAppBotManager extends EventEmitter {
       requesterName: cleanName,
       groupJid: primaryTargetJid,
       groupName,
-      command: params.withAudio ? 'site (com som)' : 'site (normal)',
+      command: 'site (com som)',
       status: 'queued',
       createdAt,
       sock: this.sock,
       socialUrl: check.url.toString(),
       mediaMsg: null,
-      withAudio: Boolean(params.withAudio),
+      withAudio,
       framing: cfg.defaultFraming,
       sourceKey,
       dedupKey,
@@ -4517,7 +4518,7 @@ class WhatsAppBotManager extends EventEmitter {
       id: jobId,
       requesterName: cleanName,
       platform: check.platform,
-      withAudio: Boolean(params.withAudio),
+      withAudio,
       status: 'queued',
       stage: 'queued',
       position,
@@ -4540,7 +4541,7 @@ class WhatsAppBotManager extends EventEmitter {
 
     this.addLog(
       'info',
-      `Site (#${position}): ${cleanName} enviou ${check.platform} (${params.withAudio ? 'com som' : 'normal'})`,
+      `Site (#${position}): ${cleanName} enviou ${check.platform} (com som)`,
       groupName
     );
     this.emit('update', this.getSnapshot());
@@ -4576,14 +4577,14 @@ class WhatsAppBotManager extends EventEmitter {
     const hasGroupTarget = Boolean(cfg.targetGroupJid);
     const hasChannelTarget = Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled);
     if (!hasGroupTarget && !hasChannelTarget) {
-      throw new Error('O grupo ou canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.');
+      throw new Error('O canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.');
     }
 
     const groupRecord = cfg.targetGroupJid
       ? cfg.groups.find((g) => g.jid === cfg.targetGroupJid)
       : undefined;
     if (hasGroupTarget && groupRecord && !groupRecord.enabled) {
-      throw new Error('Os pedidos para este grupo estão pausados temporariamente.');
+      throw new Error('Os pedidos para este canal estão pausados temporariamente.');
     }
     const primaryTargetJid = (cfg.targetGroupJid || cfg.targetChannelJid)!;
 
@@ -4610,8 +4611,9 @@ class WhatsAppBotManager extends EventEmitter {
       );
     }
 
+    const withAudio = true;
     const sourceKey = params.fileHash ? `upload:${params.fileHash}` : undefined;
-    const dedupKey = sourceKey ? `${sourceKey}|audio:${params.withAudio ? 1 : 0}` : undefined;
+    const dedupKey = sourceKey ? `${sourceKey}|audio:1` : undefined;
     if (dedupKey) {
       if (this.findActiveDuplicateJob(dedupKey, undefined, sourceKey, primaryTargetJid)) {
         throw new Error('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega.');
@@ -4637,7 +4639,7 @@ class WhatsAppBotManager extends EventEmitter {
     const jobId = `web_${crypto.randomBytes(6).toString('hex')}`;
     const createdAt = new Date().toISOString();
     const groupName = hasGroupTarget
-      ? cfg.targetGroupName || groupRecord?.name || 'Grupo Oficial'
+      ? cfg.targetGroupName || groupRecord?.name || 'Canal Oficial'
       : cfg.targetChannelName || 'Canal Oficial';
 
     const job: InternalQueueJob = {
@@ -4647,7 +4649,7 @@ class WhatsAppBotManager extends EventEmitter {
       requesterName: cleanName,
       groupJid: primaryTargetJid,
       groupName,
-      command: params.withAudio ? 'arquivo (com som)' : 'arquivo (normal)',
+      command: 'arquivo (com som)',
       status: 'queued',
       createdAt,
       sock: this.sock,
@@ -4657,7 +4659,7 @@ class WhatsAppBotManager extends EventEmitter {
       originalFileName: params.originalName,
       localMimeType: params.mimeType,
       localIsVideo: params.isVideo,
-      withAudio: Boolean(params.withAudio),
+      withAudio,
       framing: cfg.defaultFraming,
       sourceKey,
       dedupKey,
@@ -4672,7 +4674,7 @@ class WhatsAppBotManager extends EventEmitter {
       id: jobId,
       requesterName: cleanName,
       platform: 'upload',
-      withAudio: Boolean(params.withAudio),
+      withAudio,
       status: 'queued',
       stage: 'queued',
       position,
@@ -4695,7 +4697,7 @@ class WhatsAppBotManager extends EventEmitter {
 
     this.addLog(
       'info',
-      `Arquivo (#${position}): ${cleanName} enviou ${params.originalName.slice(0, 32)} (${params.withAudio ? 'com som' : 'normal'})`,
+      `Arquivo (#${position}): ${cleanName} enviou ${params.originalName.slice(0, 32)} (com som)`,
       groupName
     );
     this.emit('update', this.getSnapshot());

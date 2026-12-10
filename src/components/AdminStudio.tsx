@@ -31,7 +31,7 @@ export type AdminTabId = 'connection' | 'groups' | 'commands' | 'errors' | 'rend
 
 const NAV_ITEMS: Array<{ id: AdminTabId; label: string; icon: typeof QrCode }> = [
   { id: 'connection', label: 'Conexão e Fila', icon: QrCode },
-  { id: 'groups', label: 'Site, Grupo e Canal', icon: Users },
+  { id: 'groups', label: 'Site e Canal', icon: Users },
   { id: 'commands', label: 'Comandos e Senha', icon: Terminal },
   { id: 'errors', label: 'Erros', icon: AlertTriangle },
   { id: 'render', label: 'Anti-Ban e Render 24/7', icon: Cpu },
@@ -319,12 +319,12 @@ export default function AdminStudio({
                   <p className="font-semibold text-amber-100">
                     {!isConnected
                       ? 'WhatsApp do bot desconectado no momento'
-                      : 'Nenhum grupo ou canal vinculado ainda'}
+                      : 'Nenhum canal vinculado ainda'}
                   </p>
                   <p className="mt-0.5 text-amber-300/90">
                     {!isConnected
                       ? 'Conecte o WhatsApp na aba Conexão e Fila para receber e enviar figurinhas.'
-                      : 'Vincule um grupo ou canal pelo link na aba Site, Grupo e Canal.'}
+                      : 'Vincule um canal pelo link na aba Site e Canal.'}
                   </p>
                 </div>
               </div>

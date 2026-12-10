@@ -31,7 +31,7 @@ function getPlatformName(platform: StickerErrorEntry['platform']): string {
   if (platform === 'tiktok') return 'TikTok';
   if (platform === 'x') return 'X (Twitter)';
   if (platform === 'upload') return 'Arquivo local';
-  if (platform === 'whatsapp') return 'Mídia do grupo';
+  if (platform === 'whatsapp') return 'Mídia do canal';
   return 'Link web';
 }
 
@@ -262,7 +262,7 @@ export function ErrorsTab({ adminToken, data, onStateUpdate }: ErrorsTabProps) {
           </p>
           <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
             {errors.length === 0
-              ? 'Quando algum link do Instagram falhar por direitos autorais de áudio, perfil privado ou problema no envio do grupo, o link exato e o motivo aparecerão aqui.'
+              ? 'Quando algum link do Instagram falhar por direitos autorais de áudio, perfil privado ou problema no envio do canal, o link exato e o motivo aparecerão aqui.'
               : 'Limpe o campo de busca ou mude o filtro acima para visualizar outros registros.'}
           </p>
         </div>
@@ -287,7 +287,7 @@ export function ErrorsTab({ adminToken, data, onStateUpdate }: ErrorsTabProps) {
                     </span>
                     <span className="text-zinc-600">·</span>
                     <span className="text-zinc-400">
-                      {entry.source === 'site' ? 'Site' : 'Grupo'} · {entry.requesterName}
+                      {entry.source === 'site' ? 'Site' : 'Canal'} · {entry.requesterName}
                     </span>
                     <span className="text-zinc-600">·</span>
                     <span className="text-zinc-400">

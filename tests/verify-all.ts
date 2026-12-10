@@ -369,6 +369,65 @@ async function main() {
       const exif = extractExifJson(res.webpBuffer);
       assert.equal(exif['sound-sha256'], expectedSha, 'EXIF sound-sha256 must match audio buffer sha256');
 
+      // Verify true 512x512 HD canvas dimensions, transparent ANIM background, and intact ANMF frames
+      let chunkOff = 12;
+      let vp8xDims: { w: number; h: number } | null = null;
+      let animBgHex: string | null = null;
+      const anmfFrames: Array<{ x: number; y: number; w: number; h: number; flags: number }> = [];
+      while (chunkOff + 8 <= res.webpBuffer.length) {
+        const cid = res.webpBuffer.subarray(chunkOff, chunkOff + 4).toString('ascii');
+        const csize = res.webpBuffer.readUInt32LE(chunkOff + 4);
+        const cstart = chunkOff + 8;
+        const cdata = res.webpBuffer.subarray(cstart, Math.min(cstart + csize, res.webpBuffer.length));
+        if (cid === 'VP8X' && cdata.length >= 10) {
+          vp8xDims = {
+            w: cdata.readUIntLE(4, 3) + 1,
+            h: cdata.readUIntLE(7, 3) + 1,
+          };
+        } else if (cid === 'ANIM' && cdata.length >= 4) {
+          animBgHex = cdata.subarray(0, 4).toString('hex');
+        } else if (cid === 'ANMF' && cdata.length >= 16) {
+          anmfFrames.push({
+            x: cdata.readUIntLE(0, 3) * 2,
+            y: cdata.readUIntLE(3, 3) * 2,
+            w: cdata.readUIntLE(6, 3) + 1,
+            h: cdata.readUIntLE(9, 3) + 1,
+            flags: cdata[15],
+          });
+        }
+        chunkOff = cstart + csize + (csize % 2);
+      }
+      assert.deepEqual(vp8xDims, { w: 512, h: 512 }, `Framing ${framing} must render 512x512 HD VP8X canvas`);
+      assert.equal(animBgHex, '00000000', 'ANIM background must be transparent 0x00000000');
+      assert.ok(anmfFrames.length >= 10, `Expected multi-frame animation, got ${anmfFrames.length}`);
+      if (framing === 'cover') {
+        assert.equal(anmfFrames[0].w, 512, `Cover frame 0 width must be 512 (got ${anmfFrames[0].w})`);
+        assert.equal(anmfFrames[0].h, 512, `Cover frame 0 height must be 512 (got ${anmfFrames[0].h})`);
+      } else {
+        assert.equal(anmfFrames[0].w, 512, `Contain 4:3 frame 0 width must be 512 (got ${anmfFrames[0].w})`);
+        assert.equal(anmfFrames[0].h, 384, `Contain 4:3 frame 0 height must be 384 (got ${anmfFrames[0].h})`);
+      }
+      // Verify re-running injectWhatsAppExif preserves native ANMF flags untouched
+      const cloned = Buffer.from(res.webpBuffer);
+      const { injectWhatsAppExif } = await import('../server/stickerEngine.ts');
+      const reInjected = injectWhatsAppExif(cloned, 'Pack2', 'Author2', false, expectedSha);
+      let rOff = 12;
+      const reAnmfFlags: number[] = [];
+      while (rOff + 8 <= reInjected.length) {
+        const cid = reInjected.subarray(rOff, rOff + 4).toString('ascii');
+        const csize = reInjected.readUInt32LE(rOff + 4);
+        const cstart = rOff + 8;
+        if (cid === 'ANMF' && csize >= 16) {
+          reAnmfFlags.push(reInjected[cstart + 15]);
+        }
+        rOff = cstart + csize + (csize % 2);
+      }
+      assert.deepEqual(
+        reAnmfFlags,
+        anmfFrames.map((f) => f.flags),
+        'injectWhatsAppExif must preserve native libwebp_anim ANMF blend/dispose flags'
+      );
+
       const tmpAudioCheck = trackTmp(`check_aud_${framing}_${Date.now()}.ogg`);
       fs.writeFileSync(tmpAudioCheck, res.audioBuffer);
       const { stdout: probeOut } = await execFileAsync('ffprobe', [
@@ -845,9 +904,29 @@ async function main() {
         },
       });
       botInternal.sock = e2eFailSock;
+      const failAvMp4 = trackTmp(`test_fail_av_${Date.now()}.mp4`);
+      await execFileAsync('ffmpeg', [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=green:size=360x360:rate=12:duration=2',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=660:sample_rate=44100:duration=2',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        failAvMp4,
+      ]);
       const failForm = new FormData();
-      failForm.append('media', new Blob([fs.readFileSync(silentMp4)], { type: 'video/mp4' }), 'fail_check.mp4');
-      failForm.append('withAudio', 'false');
+      failForm.append('media', new Blob([fs.readFileSync(failAvMp4)], { type: 'video/mp4' }), 'fail_check.mp4');
+      failForm.append('withAudio', 'true');
       failForm.append('requesterName', 'TesterFail');
 
       const failUploadRes = await fetch(`${baseUrl}/api/public/stickers/upload`, {
@@ -1140,7 +1219,7 @@ async function main() {
       inputPath: swapTimerMp4,
       framing: 'contain',
       withAudio: false,
-      packName: 'Teste Pack',
+      packName: 'Teste Swap Pack',
       packAuthor: 'Neitan',
       optimization: configStore.get().optimization,
     });
@@ -1184,7 +1263,7 @@ async function main() {
     assert.equal(igCopyright.category, 'copyright_audio');
 
     const regularNoAudio = classifyJobError(
-      new Error('Proteção de áudio: esse vídeo do TikTok está sem som. Marque "Sem áudio".'),
+      new Error('Proteção de áudio: esse vídeo do TikTok está sem som. Envie um vídeo com áudio.'),
       { platform: 'tiktok', withAudio: true }
     );
     assert.equal(regularNoAudio.category, 'no_audio');
@@ -1782,6 +1861,21 @@ async function main() {
         'Channel-only audio job must encode audioStickerMessage'
       );
 
+      // 13d-bis: Saving public channelInviteLink exposes it in /api/public/state
+      const chInviteSaveRes = await fetch(`${chBaseUrl}/api/admin/config`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${chToken}`,
+        },
+        body: JSON.stringify({ targetChannelInviteLink: 'https://whatsapp.com/channel/0029VaOWNERCH123' }),
+      });
+      assert.equal(chInviteSaveRes.status, 200);
+      const pubAfterInviteRes = await fetch(`${chBaseUrl}/api/public/state`);
+      const pubAfterInviteJson = (await pubAfterInviteRes.json()) as { channelInviteLink: string };
+      assert.equal(pubAfterInviteJson.channelInviteLink, 'https://whatsapp.com/channel/0029VaOWNERCH123');
+
+      // 13d-ter: Enforced audio-only rejects silent video even if client sends withAudio=false
       channelRelays.length = 0;
       botChannelPriv.webIpCooldowns.clear();
       const chOnlyForm = new FormData();
@@ -1791,17 +1885,12 @@ async function main() {
         method: 'POST',
         body: chOnlyForm,
       });
-      assert.equal(chOnlyRes.status, 202, 'Channel-only mode must accept silent video upload when targetGroupJid is null');
+      assert.equal(chOnlyRes.status, 202);
       const { job: chOnlyJob } = (await chOnlyRes.json()) as { job: { id: string } };
       const chOnlyDone = await waitForJobDone(chOnlyJob.id);
-      assert.equal(chOnlyDone.status, 'done', `Channel-only silent video job failed: ${chOnlyDone.error}`);
-      assert.equal(chOnlyDone.sentAudio, false);
-      assert.equal(channelRelays.length, 1);
-      assert.equal(channelRelays[0].jid, ownerChannelJid);
-      const chOnlySilentWire = proto.Message.decode(proto.Message.encode(channelRelays[0].message).finish());
-      assert.ok(chOnlySilentWire.stickerMessage, 'Silent video channel sticker must encode as plain stickerMessage');
-      assert.equal(chOnlySilentWire.stickerMessage.isAnimated, true);
-      assert.equal(Boolean(chOnlySilentWire.audioStickerMessage), false);
+      assert.equal(chOnlyDone.status, 'error', 'Audio-only mode must reject silent video even when withAudio=false is sent');
+      assert.match(chOnlyDone.error || '', /Proteção de áudio/i);
+      assert.equal(channelRelays.length, 0);
 
       // 13e. Unlink channel endpoint
       const chDeleteRes = await fetch(`${chBaseUrl}/api/admin/bot/target-channel`, {
@@ -1853,7 +1942,7 @@ async function main() {
         imageMessage: { caption: '!fig', mimetype: 'image/jpeg', url: 'https://mmg.whatsapp.net/fake' },
       },
     });
-    assert.match(rejectReplies[rejectReplies.length - 1]?.text || '', /Apenas vídeos são aceitos/i);
+    assert.match(rejectReplies[rejectReplies.length - 1]?.text || '', /Apenas vídeos(?: com áudio)? são aceitos/i);
 
     await botRejectPriv.handleIncomingMessage(waRejectSock, {
       key: { remoteJid: validGroupJid, fromMe: false, id: 'VIDONLY_2', participant: '5511888887777@s.whatsapp.net' },
@@ -1861,7 +1950,7 @@ async function main() {
         videoMessage: { caption: '!fig', gifPlayback: true, mimetype: 'video/mp4', url: 'https://mmg.whatsapp.net/fake' },
       },
     });
-    assert.match(rejectReplies[rejectReplies.length - 1]?.text || '', /Apenas vídeos são aceitos/i);
+    assert.match(rejectReplies[rejectReplies.length - 1]?.text || '', /Apenas vídeos(?: com áudio)? são aceitos/i);
 
     await botRejectPriv.handleIncomingMessage(waRejectSock, {
       key: { remoteJid: validGroupJid, fromMe: false, id: 'VIDONLY_3', participant: '5511888887777@s.whatsapp.net' },
@@ -1874,7 +1963,7 @@ async function main() {
         },
       },
     });
-    assert.match(rejectReplies[rejectReplies.length - 1]?.text || '', /Apenas vídeos são aceitos/i);
+    assert.match(rejectReplies[rejectReplies.length - 1]?.text || '', /Apenas vídeos(?: com áudio)? são aceitos/i);
     assert.equal(botRejectPriv.requestQueue.length, queueBeforeReject, 'Rejected image/GIF/sticker must never enqueue');
     console.log('PASS Test 14');
 

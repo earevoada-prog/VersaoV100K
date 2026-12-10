@@ -591,7 +591,7 @@ async function downloadHlsToMp4(
           '-preset',
           'ultrafast',
           '-crf',
-          '22',
+          '17',
           '-c:a',
           'aac',
           outPath,
@@ -1034,7 +1034,7 @@ function pickBestXVariants(variants: XMediaVariant[] = []): string[] {
   const mp4s = variants
     .filter((v) => v.url && (v.content_type === 'video/mp4' || /\.mp4(?:\?|$)/i.test(v.url)))
     .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-  const preferred = mp4s.find((v) => (v.bitrate || 0) <= 2500000);
+  const preferred = mp4s.find((v) => (v.bitrate || 0) <= 10000000);
   const ordered: string[] = [];
   if (preferred?.url) ordered.push(preferred.url);
   for (const v of mp4s) {
@@ -1620,7 +1620,7 @@ async function resolveViaCobalt(
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         url: url.toString(),
-        videoQuality: '720',
+        videoQuality: '1080',
         filenameStyle: 'basic',
       }),
     },
@@ -1907,9 +1907,9 @@ async function resolveViaYtDlp(
         '--max-filesize',
         `${maxMb}M`,
         '-S',
-        'res:540,ext:mp4:m4a',
+        'res:1080,ext:mp4:m4a',
         '-f',
-        'best[ext=mp4][acodec!=none][vcodec!=none][height<=720]/best[acodec!=none][vcodec!=none]/bestvideo[height<=720]+bestaudio/best',
+        'best[ext=mp4][acodec!=none][vcodec!=none][height<=1080]/bestvideo[height<=1080]+bestaudio/best[acodec!=none][vcodec!=none]/best',
         '--merge-output-format',
         'mp4',
         '-o',
@@ -2081,10 +2081,10 @@ function extractInstagramMediaFromHtml(
     }
   }
 
-  // Prefer crisp 720p-1080p HD (highest width <= 1280, then highest bandwidth) over low-res 360p previews
+  // Prefer crisp Full HD (highest width <= 1920, then highest bandwidth) over low-res previews
   dashVideoReps.sort((a, b) => {
-    const aCap = a.width > 0 && a.width <= 1280 ? 1 : 0;
-    const bCap = b.width > 0 && b.width <= 1280 ? 1 : 0;
+    const aCap = a.width > 0 && a.width <= 1920 ? 1 : 0;
+    const bCap = b.width > 0 && b.width <= 1920 ? 1 : 0;
     if (aCap !== bCap) return bCap - aCap;
     if (a.width !== b.width) return b.width - a.width;
     return b.bandwidth - a.bandwidth;
@@ -2387,7 +2387,7 @@ async function resolveAndDownloadInstagramFallbacks(
           has_audio?: boolean;
           video_url?: string;
           video_dash_manifest?: string;
-          video_versions?: Array<{ url?: string }>;
+          video_versions?: Array<{ url?: string; width?: number; height?: number }>;
           display_url?: string;
           clips_metadata?: {
             music_info?: {
@@ -2405,7 +2405,7 @@ async function resolveAndDownloadInstagramFallbacks(
                 has_audio?: boolean;
                 video_url?: string;
                 video_dash_manifest?: string;
-                video_versions?: Array<{ url?: string }>;
+                video_versions?: Array<{ url?: string; width?: number; height?: number }>;
                 display_url?: string;
               };
             }>;
@@ -2413,6 +2413,13 @@ async function resolveAndDownloadInstagramFallbacks(
         };
       };
     };
+
+    const pickHighestResolutionVersions = (
+      vers?: Array<{ url?: string; width?: number; height?: number }>
+    ) =>
+      [...(vers || [])].sort(
+        (a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0)
+      );
 
     const found: ResolvedMediaCandidate[] = [];
     const xdt = postData.data?.xdt_shortcode_media;
@@ -2429,7 +2436,7 @@ async function resolveAndDownloadInstagramFallbacks(
         found.push(...extractInstagramMediaFromHtml(xdt.video_dash_manifest, false));
       }
       if (xdt.video_url) found.push({ mediaUrl: xdt.video_url, isVideo: true });
-      for (const ver of xdt.video_versions || []) {
+      for (const ver of pickHighestResolutionVersions(xdt.video_versions)) {
         if (ver.url) found.push({ mediaUrl: ver.url, isVideo: true });
       }
       for (const edge of xdt.edge_sidecar_to_children?.edges || []) {
@@ -2440,7 +2447,7 @@ async function resolveAndDownloadInstagramFallbacks(
           found.push(...extractInstagramMediaFromHtml(edge.node.video_dash_manifest, false));
         }
         if (edge.node?.video_url) found.push({ mediaUrl: edge.node.video_url, isVideo: true });
-        for (const ver of edge.node?.video_versions || []) {
+        for (const ver of pickHighestResolutionVersions(edge.node?.video_versions)) {
           if (ver.url) found.push({ mediaUrl: ver.url, isVideo: true });
         }
       }
@@ -2732,7 +2739,7 @@ export async function downloadSocialMedia(
         throw new Error('Apenas vídeos são aceitos — fotos e GIFs do X não são permitidos.');
       }
       if (requireAudio && sawSilentVideo) {
-        throw new Error('Proteção de áudio: esse vídeo do X está sem som. Marque "Sem áudio".');
+        throw new Error('Proteção de áudio: esse vídeo do X está sem som. Envie um vídeo com áudio.');
       }
       throw new Error('Não foi possível baixar esse vídeo direto do X.');
     }
@@ -2753,7 +2760,7 @@ export async function downloadSocialMedia(
       throw new Error('Apenas vídeos são aceitos — este post do X contém apenas foto ou GIF.');
     }
     if (requireAudio && sawSilentVideo) {
-      throw new Error('Proteção de áudio: esse vídeo do X está sem som. Marque "Sem áudio".');
+      throw new Error('Proteção de áudio: esse vídeo do X está sem som. Envie um vídeo com áudio.');
     }
     throw new Error('Não foi possível baixar esse vídeo do X no momento.');
   }
@@ -2773,7 +2780,7 @@ export async function downloadSocialMedia(
         throw new Error('Apenas vídeos são aceitos — fotos e GIFs do TikTok não são permitidos.');
       }
       if (requireAudio && sawSilentVideo) {
-        throw new Error('Proteção de áudio: esse vídeo do TikTok está sem som. Marque "Sem áudio".');
+        throw new Error('Proteção de áudio: esse vídeo do TikTok está sem som. Envie um vídeo com áudio.');
       }
       throw new Error('Não foi possível baixar esse vídeo direto do TikTok.');
     }
@@ -2812,7 +2819,7 @@ export async function downloadSocialMedia(
       throw new Error('Apenas vídeos são aceitos — esse link do TikTok é uma postagem de fotos.');
     }
     if (requireAudio && sawSilentVideo) {
-      throw new Error('Proteção de áudio: esse vídeo do TikTok está sem som. Marque "Sem áudio".');
+      throw new Error('Proteção de áudio: esse vídeo do TikTok está sem som. Envie um vídeo com áudio.');
     }
     throw new Error('Não foi possível baixar esse vídeo do TikTok no momento.');
   }
@@ -2832,7 +2839,7 @@ export async function downloadSocialMedia(
         throw new Error('Apenas vídeos são aceitos — fotos e GIFs do Instagram não são permitidos.');
       }
       if (requireAudio && sawSilentVideo) {
-        throw new Error('Proteção de áudio: esse vídeo do Instagram está sem som. Marque "Sem áudio".');
+        throw new Error('Proteção de áudio: esse vídeo do Instagram está sem som. Envie um vídeo com áudio.');
       }
       throw new Error('Não foi possível baixar esse vídeo direto do Instagram.');
     }
@@ -2923,7 +2930,7 @@ export async function downloadSocialMedia(
     }
     if (requireAudio && (copyrightMutedAudio || sawSilentVideo)) {
       throw new Error(
-        'Proteção de áudio (direitos autorais ou vídeo mudo): o Instagram removeu ou silenciou o áudio deste vídeo. Marque "Sem áudio" para gerar a figurinha.'
+        'Proteção de áudio (direitos autorais ou vídeo mudo): o Instagram removeu ou silenciou o áudio deste vídeo. Envie outro vídeo com som.'
       );
     }
     if (brokenEmbedDetected) {
@@ -3022,7 +3029,7 @@ export async function downloadSocialMedia(
     throw new Error('Apenas vídeos são aceitos — esse link contém apenas foto ou GIF.');
   }
   if (requireAudio && sawSilentVideo) {
-    throw new Error('Proteção de áudio: esse vídeo está sem faixa de áudio. Marque "Sem áudio".');
+    throw new Error('Proteção de áudio: esse vídeo está sem faixa de áudio. Envie um vídeo com som.');
   }
   throw new Error('Não foi possível baixar o vídeo desse link.');
 }

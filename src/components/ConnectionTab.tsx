@@ -287,7 +287,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
       setMaintenanceFeedback(
         nextPaused
           ? 'Novos pedidos pausados! A fila atual continuará sendo entregue até zerar.'
-          : 'Pedidos reativados no site e no grupo.'
+          : 'Pedidos reativados no site e no canal.'
       );
       setTimeout(() => setMaintenanceFeedback(null), 4000);
     } catch (err) {
@@ -402,7 +402,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
           <p className="mt-1 text-2xl font-bold text-white font-mono tabular-nums">
             {config.stats.avgProcessMs > 0 ? `${config.stats.avgProcessMs} ms` : '—'}
           </p>
-          <p className="mt-1 text-xs text-zinc-400">Site + grupo em tempo real</p>
+          <p className="mt-1 text-xs text-zinc-400">Site + canal em tempo real</p>
         </div>
         <div className="bg-[#121318] border border-zinc-800 rounded-xl p-4">
           <p className="text-xs font-medium text-zinc-400">Na fila agora</p>
@@ -410,7 +410,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
             {bot.queue.length}
           </p>
           <p className="mt-1 text-xs text-zinc-400 truncate">
-            {config.targetGroupName ? config.targetGroupName : `Máx. ${bot.maxQueueSize} pedidos`}
+            {config.targetChannelName || config.targetGroupName || `Máx. ${bot.maxQueueSize} pedidos`}
           </p>
         </div>
         <div className="bg-[#121318] border border-zinc-800 rounded-xl p-4">
@@ -768,7 +768,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-                Bloqueia novos pedidos no site e no grupo avisando que o sistema entrará em atualização, enquanto termina de entregar quem já estava na fila.
+                Bloqueia novos pedidos no site e no canal avisando que o sistema entrará em atualização, enquanto termina de entregar quem já estava na fila.
               </p>
             </div>
           </div>
@@ -833,7 +833,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
               Fila de Pedidos em Tempo Real
             </h3>
             <p className="text-xs text-zinc-400">
-              Pedidos feitos pelo site e comandos enviados direto no grupo. Limite atual de {bot.maxQueueSize} pessoas na fila.
+              Pedidos feitos pelo site e comandos enviados no canal. Limite atual de {bot.maxQueueSize} pessoas na fila.
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-zinc-300 font-semibold shrink-0">
@@ -935,7 +935,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
           <div>
             <h3 className="text-base font-semibold text-white">Atividade em Tempo Real</h3>
             <p className="text-xs text-zinc-400">
-              Pedidos do site, comandos de grupo, downloads e entregas de figurinhas
+              Pedidos do site, comandos do canal, downloads e entregas de figurinhas
             </p>
           </div>
           <span className="text-xs font-mono tabular-nums text-zinc-400 shrink-0">

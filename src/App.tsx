@@ -8,14 +8,14 @@ import type { DashboardState, PublicDashboardState } from './types';
 const AdminStudio = lazy(() => import('./components/AdminStudio'));
 
 const INITIAL_PUBLIC_STATE: PublicDashboardState = {
-  siteTitle: 'Crie figurinhas direto para o grupo',
+  siteTitle: 'Crie figurinhas com áudio',
   siteDescription:
-    'Cole um link de vídeo do TikTok, Instagram ou X (ou envie um vídeo do aparelho), escolha com áudio ou sem áudio e acompanhe sua posição na fila em tempo real.',
+    'Envie um vídeo ou cole um link do TikTok, Instagram ou X (Twitter) para fazer sua figurinha com áudio e acompanhar sua posição na fila em tempo real.',
   botName: 'Neitan',
   botOnline: false,
   groupConfigured: false,
-  groupName: 'Grupo de Figurinhas',
-  groupInviteLink: 'https://chat.whatsapp.com/EvcrLt6kWm5CeGweZpIQKP?s=cl&p=i&iam=2',
+  groupName: 'Canal de Figurinhas',
+  groupInviteLink: '',
   channelConfigured: false,
   channelName: 'Canal As Figurinhas',
   channelInviteLink: '',
@@ -169,7 +169,7 @@ export default function App() {
               Acesso ao Painel ADM
             </h1>
             <p className="text-sm text-zinc-400 mt-1">
-              Digite a senha de administrador para conectar o WhatsApp, configurar o grupo e editar a descrição do site.
+              Digite a senha de administrador para conectar o WhatsApp, configurar o canal e editar a descrição do site.
             </p>
           </div>
 
