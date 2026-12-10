@@ -242,7 +242,7 @@ async function fetchTextWithTimeout(
     }
   }
 
-  const fetchCapMs = Math.min(timeoutMs, 4800);
+  const fetchCapMs = Math.min(timeoutMs, 3800);
   const { signal, cleanup } = combineAbortSignals(externalSignal, fetchCapMs);
   try {
     const res = await fetch(safeUrl, {
@@ -265,7 +265,7 @@ async function fetchTextWithTimeout(
     cleanup();
   }
 
-  const curlRes = await curlGetText(safeUrl, headers, timeoutMs, undefined, externalSignal);
+  const curlRes = await curlGetText(safeUrl, headers, Math.min(timeoutMs, 5000), undefined, externalSignal);
   return { status: curlRes.status, text: curlRes.text };
 }
 
@@ -335,7 +335,7 @@ async function postFormWithTimeout(
     ...headers,
   };
 
-  const fetchCapMs = Math.min(timeoutMs, 4800);
+  const fetchCapMs = Math.min(timeoutMs, 3800);
   const { signal, cleanup } = combineAbortSignals(externalSignal, fetchCapMs);
   try {
     const res = await fetch(safeUrl, {
@@ -356,7 +356,7 @@ async function postFormWithTimeout(
     cleanup();
   }
 
-  return curlPostText(safeUrl, formBody, mergedHeaders, timeoutMs, externalSignal);
+  return curlPostText(safeUrl, formBody, mergedHeaders, Math.min(timeoutMs, 5500), externalSignal);
 }
 
 function safeParseJsonText(raw: string): unknown {
@@ -388,7 +388,7 @@ async function fetchJsonWithTimeout(
   };
 
   let lastErr: Error | null = null;
-  const fetchCapMs = !init?.method || init.method.toUpperCase() === 'GET' ? Math.min(timeoutMs, 4800) : timeoutMs;
+  const fetchCapMs = !init?.method || init.method.toUpperCase() === 'GET' ? Math.min(timeoutMs, 3800) : timeoutMs;
   const { signal, cleanup } = combineAbortSignals(externalSignal, fetchCapMs);
   try {
     const res = await fetch(safeUrl, {
@@ -410,7 +410,7 @@ async function fetchJsonWithTimeout(
   }
 
   if (!init?.method || init.method.toUpperCase() === 'GET') {
-    const curlRes = await curlGetText(safeUrl, mergedHeaders, timeoutMs, undefined, externalSignal);
+    const curlRes = await curlGetText(safeUrl, mergedHeaders, Math.min(timeoutMs, 5000), undefined, externalSignal);
     if (curlRes.status < 200 || curlRes.status >= 300) {
       throw new Error(`HTTP ${curlRes.status}`);
     }
@@ -929,7 +929,7 @@ async function raceResolversAndDownload(
     };
 
     const pumpDownloads = () => {
-      while (!settled && !externalSignal?.aborted && activeDownloads < 2 && pendingCandidates.length > 0) {
+      while (!settled && !externalSignal?.aborted && activeDownloads < 3 && pendingCandidates.length > 0) {
         const cand = pendingCandidates.shift()!;
         activeDownloads += 1;
         tryDownloadCandidate(cand, raceController.signal)
@@ -1400,12 +1400,7 @@ async function verifyDownloadedMediaWithFfprobe(
     if (!fs.existsSync(filePath) || fs.statSync(filePath).size < 64) {
       return { playable: false, hasAnimation: false, hasAudio: false, durationSec: 0, videoCodec: '' };
     }
-    const { stdout } = await execFileAsync(
-      'ffprobe',
-      ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', filePath],
-      { timeout: 6000, signal: externalSignal }
-    );
-    const parsed = JSON.parse((stdout || '').trim()) as {
+    let parsed: {
       format?: { format_name?: string; duration?: string };
       streams?: Array<{
         codec_type?: string;
@@ -1416,7 +1411,35 @@ async function verifyDownloadedMediaWithFfprobe(
         duration?: string;
         disposition?: { attached_pic?: number };
       }>;
-    };
+    } = {};
+    const fastProbe = await execFileAsync(
+      'ffprobe',
+      [
+        '-v',
+        'quiet',
+        '-probesize',
+        '500000',
+        '-analyzeduration',
+        '500000',
+        '-print_format',
+        'json',
+        '-show_format',
+        '-show_streams',
+        filePath,
+      ],
+      { timeout: 5000, signal: externalSignal }
+    ).catch(() => ({ stdout: '' }));
+    if (fastProbe.stdout.trim()) {
+      parsed = JSON.parse(fastProbe.stdout.trim()) as typeof parsed;
+    }
+    if (!parsed.streams || parsed.streams.length === 0) {
+      const fullProbe = await execFileAsync(
+        'ffprobe',
+        ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', filePath],
+        { timeout: 6000, signal: externalSignal }
+      );
+      parsed = JSON.parse((fullProbe.stdout || '').trim()) as typeof parsed;
+    }
     const streams = parsed?.streams || [];
     const videoStream = streams.find(
       (s) => s.codec_type === 'video' && s.disposition?.attached_pic !== 1
@@ -1486,55 +1509,43 @@ async function resolveTikTokCandidates(
   };
 
   if (!skipTikwm) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    try {
       throwIfAborted(externalSignal);
-      try {
-        const data = (await withTikwmThrottle(
-          () => fetchJsonWithTimeout(endpoint, undefined, externalSignal, 13000),
-          externalSignal
-        )) as {
-          code?: number;
-          msg?: string;
-          data?: {
-            play?: string;
-            wmplay?: string;
-            hdplay?: string;
-            images?: string[];
-            title?: string;
-          };
+      const data = (await withTikwmThrottle(
+        () => fetchJsonWithTimeout(endpoint, undefined, externalSignal, 5500),
+        externalSignal
+      )) as {
+        code?: number;
+        msg?: string;
+        data?: {
+          play?: string;
+          wmplay?: string;
+          hdplay?: string;
+          images?: string[];
+          title?: string;
         };
+      };
 
-        if (data.code === 0 && data.data) {
-          const rawOrdered = [data.data.hdplay, data.data.play, data.data.wmplay];
-          const vidUrls = rawOrdered.filter(
-            (u): u is string =>
-              typeof u === 'string' && u.length > 0 && !/\.(?:mp3|m4a|aac|ogg)(?:\?|$)/i.test(u)
-          );
-          for (const rawVideo of vidUrls) {
-            if (data.data.images?.length && rawVideo.includes('/music/')) continue;
-            const absoluteVideo = rawVideo.startsWith('/') ? `https://www.tikwm.com${rawVideo}` : rawVideo;
-            addCandidate({ mediaUrl: absoluteVideo, isVideo: true, title: data.data.title?.slice(0, 60) });
-          }
-          if (data.data.images?.length && candidates.length === 0) {
-            sawPhotoOnly = true;
-          }
-          if (candidates.length > 0) {
-            return { candidates, canonicalUrl: targetUrl, sawPhotoOnly: false };
-          }
+      if (data.code === 0 && data.data) {
+        const rawOrdered = [data.data.hdplay, data.data.play, data.data.wmplay];
+        const vidUrls = rawOrdered.filter(
+          (u): u is string =>
+            typeof u === 'string' && u.length > 0 && !/\.(?:mp3|m4a|aac|ogg)(?:\?|$)/i.test(u)
+        );
+        for (const rawVideo of vidUrls) {
+          if (data.data.images?.length && rawVideo.includes('/music/')) continue;
+          const absoluteVideo = rawVideo.startsWith('/') ? `https://www.tikwm.com${rawVideo}` : rawVideo;
+          addCandidate({ mediaUrl: absoluteVideo, isVideo: true, title: data.data.title?.slice(0, 60) });
         }
-
-        if (attempt === 0 && data.msg?.toLowerCase().includes('limit')) {
-          await new Promise((r) => setTimeout(r, 1200));
-          continue;
+        if (data.data.images?.length && candidates.length === 0) {
+          sawPhotoOnly = true;
         }
-        break;
-      } catch (err) {
-        if (externalSignal?.aborted) throw err;
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 500));
-          continue;
+        if (candidates.length > 0) {
+          return { candidates, canonicalUrl: targetUrl, sawPhotoOnly: false };
         }
       }
+    } catch (err) {
+      if (externalSignal?.aborted) throw err;
     }
   }
 
@@ -2253,32 +2264,32 @@ async function resolveViaInstagramMirror(
     const extractedList = extractInstagramMediaFromHtml(html, !isReel, `https://${mirrorHost}`).filter(
       (c) => !isInstagramWebPageUrl(c.mediaUrl) && !isBlockedAdOrWrapperUrl(c.mediaUrl)
     );
-    const out: ResolvedMediaCandidate[] = [];
-    for (const extracted of extractedList) {
-      if (extracted.mediaUrl.includes(mirrorHost)) {
-        await assertSafePublicHttpsUrl(extracted.mediaUrl);
-        const probe = await fetch(extracted.mediaUrl, {
-          redirect: 'manual',
-          signal,
-          keepalive: false,
-          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' },
-        }).catch(() => null);
-        const redir = probe?.headers.get('location');
-        const probeCt = probe?.headers.get('content-type') || '';
-        if (isReel && (probeCt.startsWith('image/') || (redir && isImageExtensionUrl(redir)))) {
-          continue;
+    const resolvedItems = await Promise.all(
+      extractedList.slice(0, 3).map(async (extracted): Promise<ResolvedMediaCandidate | null> => {
+        if (extracted.mediaUrl.includes(mirrorHost)) {
+          await assertSafePublicHttpsUrl(extracted.mediaUrl);
+          const probe = await fetch(extracted.mediaUrl, {
+            redirect: 'manual',
+            signal,
+            keepalive: false,
+            headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' },
+          }).catch(() => null);
+          const redir = probe?.headers.get('location');
+          const probeCt = probe?.headers.get('content-type') || '';
+          if (isReel && (probeCt.startsWith('image/') || (redir && isImageExtensionUrl(redir)))) {
+            return null;
+          }
+          if (redir) {
+            const absRedir = new URL(redir, extracted.mediaUrl).toString();
+            if (isInstagramWebPageUrl(absRedir) || isBlockedAdOrWrapperUrl(absRedir)) return null;
+            await assertSafePublicHttpsUrl(absRedir);
+            return { mediaUrl: absRedir, isVideo: !isImageExtensionUrl(absRedir) };
+          }
         }
-        if (redir) {
-          const absRedir = new URL(redir, extracted.mediaUrl).toString();
-          if (isInstagramWebPageUrl(absRedir) || isBlockedAdOrWrapperUrl(absRedir)) continue;
-          await assertSafePublicHttpsUrl(absRedir);
-          out.push({ mediaUrl: absRedir, isVideo: !isImageExtensionUrl(absRedir) });
-          continue;
-        }
-      }
-      out.push(extracted);
-    }
-    return out;
+        return extracted;
+      })
+    );
+    return resolvedItems.filter((c): c is ResolvedMediaCandidate => Boolean(c));
   } catch (err) {
     if (externalSignal?.aborted) throw err;
     return [];
@@ -2837,18 +2848,29 @@ export async function downloadSocialMedia(
       if (hit) return hit;
     }
 
-    // If tikwm CDN URLs failed validation/download, also try Cobalt + TikTok HTML mirrors
-    const { candidates: fallbackCandidates, sawPhotoOnly: fallbackPhotoOnly } =
-      await resolveTikTokCandidates(canonicalTtUrl, externalSignal, true);
-    if (fallbackPhotoOnly) foundPhotoSlideshow = true;
-    for (const cand of fallbackCandidates) {
-      if (!cand.isVideo) {
-        foundPhotoSlideshow = true;
-        continue;
-      }
-      const hit = await tryDownloadCandidate(cand, 'tiktok');
-      if (hit) return hit;
-    }
+    // Race TikTok backup resolvers (Cobalt + SnapSaveApp + HTML mirrors) concurrently when tikwm misses
+    const fallbackRace = await raceResolversAndDownload(
+      [
+        process.env.COBALT_API_URL?.trim()
+          ? resolveViaCobalt(canonicalTtUrl, externalSignal)
+              .then((c) => (c ? [c] : []))
+              .catch(() => [])
+          : Promise.resolve([]),
+        resolveViaSnapSaveApp(canonicalTtUrl, false, externalSignal).catch(() => []),
+        resolveTikTokCandidates(canonicalTtUrl, externalSignal, true)
+          .then((r) => {
+            if (r.sawPhotoOnly) foundPhotoSlideshow = true;
+            return r.candidates;
+          })
+          .catch(() => []),
+      ],
+      'tiktok',
+      mustRequireVideo,
+      (cand, candSignal) => tryDownloadCandidate(cand, 'tiktok', candSignal),
+      externalSignal
+    );
+    if (fallbackRace.sawImageOnly) foundPhotoSlideshow = true;
+    if (fallbackRace.hit) return fallbackRace.hit;
 
     const yt = await resolveViaYtDlp(canonicalTtUrl, 'tiktok', safeMaxMb, externalSignal, requireAudio);
     if (yt) return yt;

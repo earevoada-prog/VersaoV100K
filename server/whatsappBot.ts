@@ -1579,7 +1579,7 @@ class WhatsAppBotManager extends EventEmitter {
     });
   }
 
-  private waitForGlobalSendSlot(signal?: AbortSignal): Promise<void> {
+  private waitForGlobalSendSlot(signal?: AbortSignal, isChannel = false): Promise<void> {
     const run = this.globalSendGateChain.then(async () => {
       throwIfJobAborted(signal);
       const cfg = configStore.get();
@@ -1595,9 +1595,11 @@ class WhatsAppBotManager extends EventEmitter {
           await this.sleepAbortable(remaining, signal);
         }
 
-        const baseDelay = cfg.optimization.globalMinSendDelayMs ?? 800;
+        // Plaintext channel broadcasts have no per-participant Signal fanout; keep a crisp 200ms pace
+        const configuredDelay = cfg.optimization.globalMinSendDelayMs ?? 800;
+        const baseDelay = isChannel ? Math.min(configuredDelay, 200) : configuredDelay;
         if (baseDelay > 0 && this.lastGlobalSendAt > 0) {
-          const jitter = Math.floor(Math.random() * 180);
+          const jitter = isChannel ? 0 : Math.floor(Math.random() * 180);
           const waitMs = this.lastGlobalSendAt + baseDelay + jitter - Date.now();
           if (waitMs > 0) {
             await this.sleepAbortable(waitMs, signal);
@@ -3711,7 +3713,7 @@ class WhatsAppBotManager extends EventEmitter {
       return msg;
     };
 
-    await this.waitForGlobalSendSlot(signal);
+    await this.waitForGlobalSendSlot(signal, true);
 
     await this.withGroupSendLock(channelJid, async () => {
       throwIfJobAborted(signal);
@@ -5011,7 +5013,9 @@ class WhatsAppBotManager extends EventEmitter {
       this.recordRecentRequesterSticker(job.requesterKey, job.dedupKey);
       this.recordRecentGroupSource(job.groupJid, job.sourceKey);
       const sendMs = Date.now() - sendStart;
-      const totalMs = Date.now() - totalStart;
+      // Use true active work duration (download + FFmpeg + WhatsApp relay) without queue-slot wait skew
+      const activeWorkMs = downloadMs + result.processMs + sendMs;
+      const totalMs = Math.min(Date.now() - totalStart, activeWorkMs);
 
       configStore.recordStickerSuccess(isDirectChannelJob ? null : job.groupJid, sentAudio, {
         downloadMs,
@@ -5044,7 +5048,7 @@ class WhatsAppBotManager extends EventEmitter {
         job.groupName
       );
 
-      // Automatic Channel broadcast ("divulgar no canal") when both Group and Channel are enabled
+      // Automatic Channel broadcast ("divulgar no canal") runs asynchronously so it never holds the queue worker
       const latestCfg = configStore.get();
       if (
         !isDirectChannelJob &&
@@ -5052,30 +5056,33 @@ class WhatsAppBotManager extends EventEmitter {
         latestCfg.channelBroadcastEnabled &&
         latestCfg.targetChannelJid !== job.groupJid
       ) {
-        try {
-          const chRes = await this.sendStickerToChannel(
-            latestCfg.targetChannelJid,
-            result.webpBuffer,
-            result.audioBuffer,
-            job.withAudio,
-            result.durationSec,
-            signal,
-            result.isAnimated,
-            job.id
-          );
-          this.addLog(
-            'success',
-            `Figurinha divulgada no canal "${latestCfg.targetChannelName || latestCfg.targetChannelJid}" (${chRes.sentAudio ? 'com áudio' : 'sem áudio'}).`,
-            latestCfg.targetChannelName || latestCfg.targetChannelJid
-          );
-          this.emit('update', this.getSnapshot());
-        } catch (channelErr) {
-          this.addLog(
-            'warn',
-            `Divulgação no canal "${latestCfg.targetChannelName || latestCfg.targetChannelJid}" falhou: ${formatFriendlyJobError(channelErr)}`,
-            latestCfg.targetChannelName || latestCfg.targetChannelJid
-          );
-        }
+        const broadcastChannelJid = latestCfg.targetChannelJid;
+        const broadcastChannelName = latestCfg.targetChannelName || broadcastChannelJid;
+        void this.sendStickerToChannel(
+          broadcastChannelJid,
+          result.webpBuffer,
+          result.audioBuffer,
+          job.withAudio,
+          result.durationSec,
+          undefined,
+          result.isAnimated,
+          job.id
+        )
+          .then((chRes) => {
+            this.addLog(
+              'success',
+              `Figurinha divulgada no canal "${broadcastChannelName}" (${chRes.sentAudio ? 'com áudio' : 'sem áudio'}).`,
+              broadcastChannelName
+            );
+            this.emit('update', this.getSnapshot());
+          })
+          .catch((channelErr) => {
+            this.addLog(
+              'warn',
+              `Divulgação no canal "${broadcastChannelName}" falhou: ${formatFriendlyJobError(channelErr)}`,
+              broadcastChannelName
+            );
+          });
       }
     } finally {
       if (tempInputPath && tempInputPath !== job.localFilePath && fs.existsSync(tempInputPath)) {
