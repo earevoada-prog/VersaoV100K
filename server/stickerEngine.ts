@@ -422,7 +422,7 @@ function buildSquareFilter(
 
   let base: string;
   if (framing === 'contain') {
-    base = `scale=${safeInner}:${safeInner}:force_original_aspect_ratio=decrease:flags=${scaler},setsar=1,format=yuva420p,pad=512:512:(512-iw)/2:(512-ih)/2:color=0x00000000`;
+    base = `scale=${safeInner}:${safeInner}:force_original_aspect_ratio=decrease:flags=${scaler},setsar=1,format=bgra,pad=512:512:(512-iw)/2:(512-ih)/2:color=0x00000000`;
   } else if (safeInner < 512) {
     base = `crop=trunc(min(iw\\,ih)/2)*2:trunc(min(iw\\,ih)/2)*2,scale=${safeInner}:${safeInner}:flags=${scaler},scale=512:512:flags=${scaler},setsar=1,format=yuv420p`;
   } else {
@@ -600,7 +600,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
             '-q:v',
             String(pass.quality),
             '-vsync',
-            'cfr',
+            'passthrough',
             '-max_muxing_queue_size',
             '2048',
             outWebpPath,
@@ -754,11 +754,9 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
             '-y',
             '-threads',
             mode === 'safe' ? '1' : threads,
-            '-err_detect',
-            'ignore_err',
             ...(mode === 'safe'
-              ? ['-ignore_unknown', '-fflags', '+genpts+igndts+discardcorrupt']
-              : ['-probesize', '2M', '-analyzeduration', '2M', '-fflags', '+genpts+discardcorrupt']),
+              ? ['-err_detect', 'ignore_err', '-ignore_unknown', '-fflags', '+genpts+igndts+discardcorrupt']
+              : ['-probesize', '2M', '-analyzeduration', '2M']),
             '-i',
             sourcePath,
           ];
@@ -895,18 +893,18 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           clampedDuration <= 3.5
             ? [
                 { fps: 14, quality: 84, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                { fps: 12, quality: 74, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                { fps: 10, quality: 62, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                { fps: 9, quality: 52, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
-                { fps: 8, quality: 40, duration: clampedDuration, compressionLevel: 5, innerSize: 432 },
-                { fps: 6, quality: 32, duration: Math.min(clampedDuration, 3.0), compressionLevel: 5, innerSize: 384 },
+                { fps: 12, quality: 72, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                { fps: 10, quality: 60, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                { fps: 9, quality: 50, duration: clampedDuration, compressionLevel: 5, innerSize: 512 },
+                { fps: 8, quality: 44, duration: clampedDuration, compressionLevel: 5, innerSize: 448 },
+                { fps: 6, quality: 34, duration: Math.min(clampedDuration, 3.0), compressionLevel: 5, innerSize: 384 },
               ]
             : clampedDuration <= 6.0
               ? [
-                  { fps: 11, quality: 76, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                  { fps: 11, quality: 78, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
                   { fps: 10, quality: 66, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                  { fps: 9, quality: 56, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                  { fps: 8, quality: 46, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
+                  { fps: 8, quality: 54, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                  { fps: 7, quality: 46, duration: clampedDuration, compressionLevel: 5, innerSize: 480 },
                   {
                     fps: 7,
                     quality: 38,
@@ -924,46 +922,52 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
                 ]
               : clampedDuration <= 8.0
                 ? [
-                    { fps: 10, quality: 70, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                    { fps: 9, quality: 60, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                    { fps: 8, quality: 50, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
+                    { fps: 10, quality: 72, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                    { fps: 8, quality: 56, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                    { fps: 7, quality: 48, duration: clampedDuration, compressionLevel: 5, innerSize: 512 },
                     {
                       fps: 7,
                       quality: 42,
-                      duration: Math.min(clampedDuration, 7.0),
+                      duration: clampedDuration,
                       compressionLevel: 5,
-                      innerSize: 432,
+                      innerSize: 448,
                     },
                     {
                       fps: 6,
                       quality: 34,
-                      duration: Math.min(clampedDuration, 5.5),
+                      duration: Math.min(clampedDuration, 6.0),
                       compressionLevel: 5,
                       innerSize: 384,
                     },
                     {
                       fps: 5,
                       quality: 28,
-                      duration: Math.min(clampedDuration, 4.0),
+                      duration: Math.min(clampedDuration, 4.2),
                       compressionLevel: 5,
                       innerSize: 352,
                     },
                   ]
                 : [
                     { fps: 9, quality: 68, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                    { fps: 8, quality: 58, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                    { fps: 8, quality: 48, duration: clampedDuration, compressionLevel: 4, innerSize: 480 },
+                    { fps: 7, quality: 52, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
                     {
                       fps: 7,
-                      quality: 42,
-                      duration: Math.min(clampedDuration, 8.5),
+                      quality: 46,
+                      duration: Math.min(clampedDuration, 9.5),
                       compressionLevel: 5,
-                      innerSize: 432,
+                      innerSize: 512,
+                    },
+                    {
+                      fps: 6,
+                      quality: 40,
+                      duration: Math.min(clampedDuration, 8.8),
+                      compressionLevel: 5,
+                      innerSize: 448,
                     },
                     {
                       fps: 6,
                       quality: 34,
-                      duration: Math.min(clampedDuration, 6.2),
+                      duration: Math.min(clampedDuration, 6.5),
                       compressionLevel: 5,
                       innerSize: 384,
                     },
@@ -993,7 +997,14 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
 
         if (rawWebp.length > targetRawMaxBytes) {
           const ratio = rawWebp.length / Math.max(1, targetRawMaxBytes);
-          const startIdx = ratio > 1.85 ? Math.min(2, passes.length - 1) : 1;
+          const startIdx =
+            ratio > 3.2
+              ? Math.min(4, passes.length - 1)
+              : ratio > 2.1
+                ? Math.min(3, passes.length - 1)
+                : ratio > 1.75
+                  ? Math.min(2, passes.length - 1)
+                  : 1;
 
           for (let i = startIdx; i < passes.length; i++) {
             throwIfAborted(signal);
@@ -1037,7 +1048,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
                 '-q:v',
                 '82',
                 '-vsync',
-                'cfr',
+                'passthrough',
                 outWebpPath,
               ],
               { timeout: 30000, signal }

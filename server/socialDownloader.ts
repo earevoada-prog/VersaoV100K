@@ -2099,6 +2099,44 @@ function extractInstagramMediaFromHtml(
     addCandidate({ mediaUrl: dashVideo, audioUrl: dashAudio, isVideo: true });
   }
 
+  // Extract and sort all Instagram video_versions by highest resolution (width * height) first
+  for (const vvMatch of decodedDoc.matchAll(/"video_versions":\[([^\]]{1,12000})\]/g)) {
+    const rawArray = vvMatch[1];
+    if (!rawArray) continue;
+    const versions: Array<{ url: string; area: number; width: number }> = [];
+    for (const itemMatch of rawArray.matchAll(/\{[^}]*\}/g)) {
+      const item = itemMatch[0];
+      const urlM = item.match(/"url":"(https:[^"]+)"/);
+      if (!urlM?.[1]) continue;
+      const wM = item.match(/"width":(\d+)/);
+      const hM = item.match(/"height":(\d+)/);
+      const w = wM ? Number(wM[1]) : 0;
+      const h = hM ? Number(hM[1]) : 0;
+      versions.push({
+        url: decodeHtmlAndJsonUrl(urlM[1]),
+        area: w > 0 && h > 0 ? w * h : w,
+        width: w,
+      });
+    }
+    versions.sort((a, b) => {
+      const aCap = a.width > 0 && a.width <= 1920 ? 1 : 0;
+      const bCap = b.width > 0 && b.width <= 1920 ? 1 : 0;
+      if (aCap !== bCap) return bCap - aCap;
+      return b.area - a.area;
+    });
+    for (const v of versions) {
+      if (!v.url || v.url.startsWith('data:')) continue;
+      try {
+        const abs = v.url.startsWith('http') ? v.url : new URL(v.url, baseUrl).toString();
+        if (!isImageExtensionUrl(abs)) {
+          addCandidate({ mediaUrl: abs, fallbackAudioUrl: dashAudio, isVideo: true });
+        }
+      } catch {
+        // Ignore invalid URL match
+      }
+    }
+  }
+
   const videoPatterns = [
     /"playable_url_quality_hd":"(https:[^"]+)"/g,
     /"video_url":"(https:[^"]+)"/g,
