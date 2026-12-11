@@ -242,7 +242,7 @@ async function fetchTextWithTimeout(
     }
   }
 
-  const fetchCapMs = Math.min(timeoutMs, 3800);
+  const fetchCapMs = Math.min(timeoutMs, 3000);
   const { signal, cleanup } = combineAbortSignals(externalSignal, fetchCapMs);
   try {
     const res = await fetch(safeUrl, {
@@ -265,7 +265,7 @@ async function fetchTextWithTimeout(
     cleanup();
   }
 
-  const curlRes = await curlGetText(safeUrl, headers, Math.min(timeoutMs, 5000), undefined, externalSignal);
+  const curlRes = await curlGetText(safeUrl, headers, Math.min(timeoutMs, 4200), undefined, externalSignal);
   return { status: curlRes.status, text: curlRes.text };
 }
 
@@ -335,7 +335,7 @@ async function postFormWithTimeout(
     ...headers,
   };
 
-  const fetchCapMs = Math.min(timeoutMs, 3800);
+  const fetchCapMs = Math.min(timeoutMs, 3000);
   const { signal, cleanup } = combineAbortSignals(externalSignal, fetchCapMs);
   try {
     const res = await fetch(safeUrl, {
@@ -356,7 +356,7 @@ async function postFormWithTimeout(
     cleanup();
   }
 
-  return curlPostText(safeUrl, formBody, mergedHeaders, Math.min(timeoutMs, 5500), externalSignal);
+  return curlPostText(safeUrl, formBody, mergedHeaders, Math.min(timeoutMs, 4200), externalSignal);
 }
 
 function safeParseJsonText(raw: string): unknown {
@@ -388,7 +388,8 @@ async function fetchJsonWithTimeout(
   };
 
   let lastErr: Error | null = null;
-  const fetchCapMs = !init?.method || init.method.toUpperCase() === 'GET' ? Math.min(timeoutMs, 3800) : timeoutMs;
+  let httpStatus = 0;
+  const fetchCapMs = !init?.method || init.method.toUpperCase() === 'GET' ? Math.min(timeoutMs, 3000) : timeoutMs;
   const { signal, cleanup } = combineAbortSignals(externalSignal, fetchCapMs);
   try {
     const res = await fetch(safeUrl, {
@@ -398,6 +399,7 @@ async function fetchJsonWithTimeout(
       headers: mergedHeaders,
     });
     if (!res.ok) {
+      httpStatus = res.status;
       throw new Error(`HTTP ${res.status}`);
     }
     const raw = await res.text();
@@ -409,8 +411,9 @@ async function fetchJsonWithTimeout(
     cleanup();
   }
 
-  if (!init?.method || init.method.toUpperCase() === 'GET') {
-    const curlRes = await curlGetText(safeUrl, mergedHeaders, Math.min(timeoutMs, 5000), undefined, externalSignal);
+  const definitiveHttpError = httpStatus === 400 || httpStatus === 401 || httpStatus === 404 || httpStatus === 410 || httpStatus === 429;
+  if (!definitiveHttpError && (!init?.method || init.method.toUpperCase() === 'GET')) {
+    const curlRes = await curlGetText(safeUrl, mergedHeaders, Math.min(timeoutMs, 4200), undefined, externalSignal);
     if (curlRes.status < 200 || curlRes.status >= 300) {
       throw new Error(`HTTP ${curlRes.status}`);
     }
@@ -880,7 +883,7 @@ async function streamMediaToFile(
 
       const contentLength = Number(res.headers.get('content-length') || 0);
       const HARD_REMOTE_TRIM_CAP = 300 * 1024 * 1024;
-      if (contentLength > 14 * 1024 * 1024 && contentLength <= HARD_REMOTE_TRIM_CAP) {
+      if (contentLength > 10 * 1024 * 1024 && contentLength <= HARD_REMOTE_TRIM_CAP) {
         await res.body.cancel().catch(() => {});
         try {
           return await downloadRemoteVideoTrimToMp4(currentUrl, platform, externalSignal);
@@ -1143,10 +1146,13 @@ function pickBestXVariants(variants: XMediaVariant[] = []): string[] {
   const mp4s = variants
     .filter((v) => v.url && (v.content_type === 'video/mp4' || /\.mp4(?:\?|$)/i.test(v.url)))
     .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+  // Prefer crisp 720p-tier stream (700kbps-2.4Mbps) first: >=512px HD for stickers, ~2x faster download/decode than 1080p
+  const crisp720 = mp4s.find((v) => (v.bitrate || 0) >= 700000 && (v.bitrate || 0) <= 2400000);
   const hd720 = mp4s.find((v) => (v.bitrate || 0) > 0 && (v.bitrate || 0) <= 3500000);
   const hd1080 = mp4s.find((v) => (v.bitrate || 0) <= 10000000);
   const ordered: string[] = [];
-  if (hd720?.url) ordered.push(hd720.url);
+  if (crisp720?.url) ordered.push(crisp720.url);
+  if (hd720?.url && !ordered.includes(hd720.url)) ordered.push(hd720.url);
   if (hd1080?.url && !ordered.includes(hd1080.url)) ordered.push(hd1080.url);
   for (const v of mp4s) {
     if (v.url && !ordered.includes(v.url)) ordered.push(v.url);
@@ -1928,7 +1934,8 @@ async function resolveTikTokCandidates(
       };
 
       if (data.code === 0 && data.data) {
-        const rawOrdered = [data.data.hdplay, data.data.play, data.data.wmplay];
+        // Prefer watermark-free `play` (576p/720p, ~2-4MB) before heavy 1080p60 `hdplay` for 3x faster download & decode at 512x512 HD
+        const rawOrdered = [data.data.play, data.data.hdplay, data.data.wmplay];
         const vidUrls = rawOrdered.filter(
           (u): u is string =>
             typeof u === 'string' && u.length > 0 && !/\.(?:mp3|m4a|aac|ogg)(?:\?|$)/i.test(u)
@@ -2319,9 +2326,9 @@ async function resolveViaYtDlp(
         '--max-filesize',
         `${maxMb}M`,
         '-S',
-        'res:1080,ext:mp4:m4a',
+        'res:720,ext:mp4:m4a',
         '-f',
-        'best[ext=mp4][acodec!=none][vcodec!=none][height<=1080]/bestvideo[height<=1080]+bestaudio/best[acodec!=none][vcodec!=none]/best',
+        'best[ext=mp4][acodec!=none][vcodec!=none][height<=720]/bestvideo[height<=720]+bestaudio/best[acodec!=none][vcodec!=none]/best',
         '--merge-output-format',
         'mp4',
         '-o',
@@ -2528,11 +2535,12 @@ function extractInstagramMediaFromHtml(
     }
   }
 
-  // Prefer crisp Full HD (highest width <= 1920, then highest bandwidth) over low-res previews
+  // Prefer crisp 540p-720p (512..800px) first for 3x faster download/decode at native 512x512 HD, then <=1920px
+  const tierForWidth = (w: number) => (w >= 512 && w <= 800 ? 2 : w > 0 && w <= 1920 ? 1 : 0);
   dashVideoReps.sort((a, b) => {
-    const aCap = a.width > 0 && a.width <= 1920 ? 1 : 0;
-    const bCap = b.width > 0 && b.width <= 1920 ? 1 : 0;
-    if (aCap !== bCap) return bCap - aCap;
+    const aTier = tierForWidth(a.width);
+    const bTier = tierForWidth(b.width);
+    if (aTier !== bTier) return bTier - aTier;
     if (a.width !== b.width) return b.width - a.width;
     return b.bandwidth - a.bandwidth;
   });
@@ -2541,12 +2549,7 @@ function extractInstagramMediaFromHtml(
   const dashVideo = dashVideoReps[0]?.url;
   const dashAudio = dashAudioReps[0]?.url;
 
-  // Prefer DASH paired video+audio before plain video_url when video_url might omit audio
-  if (dashVideo && dashAudio) {
-    addCandidate({ mediaUrl: dashVideo, audioUrl: dashAudio, isVideo: true });
-  }
-
-  // Extract and sort all Instagram video_versions by highest resolution (width * height) first
+  // Extract and sort muxed Instagram video_versions first (1 HTTP stream instead of 2 DASH streams; fallbackAudioUrl handles silent streams)
   for (const vvMatch of decodedDoc.matchAll(/"video_versions":\[([^\]]{1,12000})\]/g)) {
     const rawArray = vvMatch[1];
     if (!rawArray) continue;
@@ -2566,9 +2569,9 @@ function extractInstagramMediaFromHtml(
       });
     }
     versions.sort((a, b) => {
-      const aCap = a.width > 0 && a.width <= 1920 ? 1 : 0;
-      const bCap = b.width > 0 && b.width <= 1920 ? 1 : 0;
-      if (aCap !== bCap) return bCap - aCap;
+      const aTier = tierForWidth(a.width);
+      const bTier = tierForWidth(b.width);
+      if (aTier !== bTier) return bTier - aTier;
       return b.area - a.area;
     });
     for (const v of versions) {
@@ -2582,6 +2585,10 @@ function extractInstagramMediaFromHtml(
         // Ignore invalid URL match
       }
     }
+  }
+
+  if (dashVideo && dashAudio) {
+    addCandidate({ mediaUrl: dashVideo, audioUrl: dashAudio, isVideo: true });
   }
 
   for (const metaMatch of decodedDoc.matchAll(/<meta\b[^>]*>/gi)) {

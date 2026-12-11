@@ -1202,7 +1202,7 @@ class WhatsAppBotManager extends EventEmitter {
     }
     this.groupMetadataCache.set(meta.id, {
       data: meta,
-      expiresAt: Date.now() + 2 * 60 * 1000,
+      expiresAt: Date.now() + 10 * 60 * 1000,
     });
     while (this.groupMetadataCache.size > 200) {
       const oldest = this.groupMetadataCache.keys().next().value;
@@ -1430,7 +1430,10 @@ class WhatsAppBotManager extends EventEmitter {
     }
 
     if (meta.subject) {
-      configStore.upsertGroup(jid, meta.subject);
+      const existingGrp = cfg.groups.find((g) => g.jid === jid);
+      if (!existingGrp || existingGrp.name !== meta.subject) {
+        configStore.upsertGroup(jid, meta.subject);
+      }
       if (cfg.targetGroupJid === jid && cfg.targetGroupName !== meta.subject) {
         configStore.update({ targetGroupName: meta.subject });
       }
@@ -5109,6 +5112,9 @@ class WhatsAppBotManager extends EventEmitter {
     try {
       throwIfJobAborted(signal);
       const dlStart = Date.now();
+      if (this.sock && this.state === 'connected' && typeof this.sock.refreshMediaConn === 'function') {
+        this.sock.refreshMediaConn(false).catch(() => {});
+      }
       if (job.source === 'web' && !job.localFilePath) {
         this.setWebJobState(job.id, { stage: 'downloading' });
         this.emit('update', this.getSnapshot());
