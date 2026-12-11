@@ -324,7 +324,7 @@ export default function AdminStudio({
                   <p className="mt-0.5 text-amber-300/90">
                     {!isConnected
                       ? 'Conecte o WhatsApp na aba Conexão e Fila para receber e enviar figurinhas.'
-                      : 'Vincule um canal pelo link na aba Site e Canal.'}
+                      : 'Vincule um canal pelo link na aba Site, Canal e Boas-vindas.'}
                   </p>
                 </div>
               </div>

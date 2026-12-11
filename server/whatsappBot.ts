@@ -2633,9 +2633,18 @@ class WhatsAppBotManager extends EventEmitter {
           this.emit('update', this.getSnapshot());
           markPromptReady();
           this.startHealthMonitor();
-          const lockedTargetJid = configStore.get().targetGroupJid;
+          const cfgOpen = configStore.get();
+          const lockedTargetJid = cfgOpen.targetGroupJid;
           if (lockedTargetJid && !this.hasFreshGroupMetadata(lockedTargetJid)) {
             this.getCachedGroupMetadata(lockedTargetJid).catch(() => {});
+          }
+          const welcomeTargetJid = cfgOpen.welcomeGroupJid;
+          if (
+            welcomeTargetJid &&
+            welcomeTargetJid !== lockedTargetJid &&
+            !this.hasFreshGroupMetadata(welcomeTargetJid)
+          ) {
+            this.getCachedGroupMetadata(welcomeTargetJid).catch(() => {});
           }
           sock.refreshMediaConn(false).catch(() => {});
           setTimeout(() => {
@@ -3013,6 +3022,225 @@ class WhatsAppBotManager extends EventEmitter {
     };
   }
 
+  private async verifyWelcomeGroupAccess(
+    sock: WASocket,
+    jid: string,
+    forceRefresh = false
+  ): Promise<{ meta: GroupMetadata; isAdmin: boolean }> {
+    if (!jid || !jid.endsWith('@g.us')) {
+      throw new Error('Selecione um grupo válido para boas-vindas.');
+    }
+    if (this.sock !== sock || this.state !== 'connected') {
+      throw new Error('WhatsApp não está conectado.');
+    }
+    const wsObj = sock.ws as { isOpen?: boolean } | undefined;
+    if (wsObj && wsObj.isOpen === false) {
+      throw new Error('Conexão com o WhatsApp foi fechada. Aguarde a reconexão antes de verificar.');
+    }
+
+    let meta = await this.getCachedGroupMetadata(jid, forceRefresh);
+    if (!meta && typeof sock.groupFetchAllParticipating === 'function') {
+      const allGroups = await sock.groupFetchAllParticipating().catch(() => null);
+      if (allGroups && allGroups[jid]) {
+        meta = allGroups[jid];
+        this.setCachedGroupMetadata(meta);
+      }
+    }
+
+    if (!meta) {
+      this.groupMetadataCache.delete(jid);
+      throw new Error(
+        'O bot não tem acesso a este grupo de boas-vindas (não faz parte do grupo ou foi removido). Sincronize novamente.'
+      );
+    }
+
+    let membership = this.isBotParticipantInGroup(sock, meta);
+    if (!membership.isMember && !forceRefresh) {
+      const refreshedMeta = await this.getCachedGroupMetadata(jid, true);
+      if (refreshedMeta) {
+        meta = refreshedMeta;
+        membership = this.isBotParticipantInGroup(sock, meta);
+      }
+    }
+
+    if (!membership.isMember) {
+      this.groupMetadataCache.delete(jid);
+      throw new Error(
+        `O número conectado não faz parte do grupo "${meta.subject || jid}". Entre no grupo e sincronize novamente.`
+      );
+    }
+
+    if (meta.subject) {
+      const cfg = configStore.get();
+      const existingGrp = cfg.groups.find((g) => g.jid === jid);
+      if (!existingGrp || existingGrp.name !== meta.subject) {
+        configStore.upsertGroup(jid, meta.subject, {
+          enabled: existingGrp ? existingGrp.enabled : false,
+          welcomeEnabled: true,
+        });
+      }
+      if (cfg.welcomeGroupJid === jid && cfg.welcomeGroupName !== meta.subject) {
+        configStore.update({ welcomeGroupName: meta.subject });
+      }
+    }
+
+    return { meta, isAdmin: membership.isAdmin };
+  }
+
+  async selectWelcomeGroup(jid: string, inviteLink?: string): Promise<void> {
+    if (!jid || !jid.endsWith('@g.us')) {
+      throw new Error('Selecione um grupo válido.');
+    }
+    const cfg = configStore.get();
+    const knownGroup = cfg.groups.find((g) => g.jid === jid);
+    let groupName = knownGroup?.name || '';
+    let resolvedInvite = typeof inviteLink === 'string' && inviteLink.trim() ? inviteLink.trim() : '';
+
+    if (this.sock && this.state === 'connected') {
+      const meta = await this.getCachedGroupMetadata(jid, true);
+      if (!meta) {
+        throw new Error('Não foi possível acessar esse grupo na conta conectada. Atualize a lista de grupos.');
+      }
+      const membership = this.isBotParticipantInGroup(this.sock, meta);
+      if (!membership.isMember) {
+        throw new Error(`O número conectado não faz parte do grupo "${meta.subject || jid}".`);
+      }
+      groupName = meta.subject || groupName;
+      if (meta.announce && !membership.isAdmin) {
+        this.addLog(
+          'warn',
+          `Atenção: o grupo de boas-vindas "${groupName}" está fechado só para administradores e o bot não é admin.`,
+          groupName
+        );
+      }
+      if (!resolvedInvite) {
+        const code = await this.sock.groupInviteCode(jid).catch(() => null);
+        if (code) {
+          resolvedInvite = `https://chat.whatsapp.com/${code}`;
+        }
+      }
+    }
+
+    const group = configStore.setWelcomeGroup(
+      jid,
+      groupName || jid.replace('@g.us', ''),
+      resolvedInvite || undefined
+    );
+    this.addLog(
+      'success',
+      `Grupo de boas-vindas selecionado: ${group.name} (somente boas-vindas; figurinhas não serão enviadas nele).`,
+      group.name
+    );
+    this.emit('update', this.getSnapshot());
+  }
+
+  async syncWelcomeGroupByInviteLink(rawInvite: string): Promise<void> {
+    if (!this.sock || this.state !== 'connected') {
+      throw new Error('Conecte o WhatsApp primeiro antes de sincronizar o grupo de boas-vindas.');
+    }
+
+    const code = extractGroupInviteCode(rawInvite);
+    let inviteMeta: GroupMetadata;
+    try {
+      inviteMeta = await this.sock.groupGetInviteInfo(code);
+    } catch {
+      throw new Error('Não foi possível localizar esse grupo pelo link. Verifique se o link está ativo.');
+    }
+
+    let targetJid = inviteMeta?.id || '';
+    let groupName = inviteMeta?.subject || '';
+
+    if (!targetJid || !targetJid.endsWith('@g.us')) {
+      throw new Error('O link informado não corresponde a um grupo válido do WhatsApp.');
+    }
+
+    let liveMeta = await this.sock.groupMetadata(targetJid).catch(() => null);
+    let membership = this.isBotParticipantInGroup(this.sock, liveMeta);
+
+    if (!liveMeta || !membership.isMember) {
+      try {
+        const acceptedJid = await this.sock.groupAcceptInvite(code);
+        if (acceptedJid && acceptedJid.endsWith('@g.us')) {
+          targetJid = acceptedJid;
+        }
+      } catch (err) {
+        const msg = (err as Error)?.message || '';
+        if (!/409|already/i.test(msg)) {
+          throw new Error(
+            'Não foi possível entrar automaticamente no grupo (verifique se o link exige aprovação de admin ou se foi revogado).'
+          );
+        }
+      }
+
+      for (let retry = 0; retry < 3; retry++) {
+        liveMeta = await this.sock.groupMetadata(targetJid).catch(() => null);
+        membership = this.isBotParticipantInGroup(this.sock, liveMeta);
+        if (liveMeta && membership.isMember) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    }
+
+    if (!liveMeta || !membership.isMember) {
+      this.groupMetadataCache.delete(targetJid);
+      throw new Error(
+        'O bot ainda não entrou neste grupo (pode estar aguardando aprovação de um administrador). Aprove a entrada no WhatsApp e clique em Sincronizar novamente.'
+      );
+    }
+
+    groupName = liveMeta.subject || groupName;
+    this.setCachedGroupMetadata(liveMeta);
+
+    const normalizedUrl = `https://chat.whatsapp.com/${code}`;
+    const group = configStore.setWelcomeGroup(targetJid, groupName, normalizedUrl);
+    if (liveMeta.announce && !membership.isAdmin) {
+      this.addLog(
+        'warn',
+        `Grupo de boas-vindas "${group.name}" sincronizado, mas está fechado só para administradores. Promova o bot a admin para enviar as boas-vindas lá.`,
+        group.name
+      );
+    } else {
+      this.addLog(
+        'success',
+        `Grupo de boas-vindas sincronizado via link: ${group.name} (somente boas-vindas).`,
+        group.name
+      );
+    }
+    this.emit('update', this.getSnapshot());
+  }
+
+  async verifyConfiguredWelcomeGroup(): Promise<{
+    jid: string;
+    name: string;
+    isMember: boolean;
+    isAdmin: boolean;
+    isAdminOnly: boolean;
+    participantCount: number;
+  }> {
+    const cfg = configStore.get();
+    if (!cfg.welcomeGroupJid) {
+      throw new Error('Nenhum grupo de boas-vindas sincronizado ainda.');
+    }
+    if (!this.sock || this.state !== 'connected') {
+      throw new Error('Conecte o WhatsApp primeiro para verificar o grupo.');
+    }
+    const { meta, isAdmin } = await this.verifyWelcomeGroupAccess(this.sock, cfg.welcomeGroupJid, true);
+    const participantCount = meta.size || meta.participants?.length || 0;
+    this.addLog(
+      'success',
+      `Grupo de boas-vindas verificado: bot ativo em "${meta.subject || cfg.welcomeGroupName}" (${participantCount} membro(s)).`,
+      meta.subject || cfg.welcomeGroupName
+    );
+    this.emit('update', this.getSnapshot());
+    return {
+      jid: meta.id,
+      name: meta.subject || cfg.welcomeGroupName || meta.id,
+      isMember: true,
+      isAdmin,
+      isAdminOnly: Boolean(meta.announce),
+      participantCount,
+    };
+  }
+
   async lookupChannelByInput(rawInput: string): Promise<{
     jid: string;
     name: string;
@@ -3164,9 +3392,10 @@ class WhatsAppBotManager extends EventEmitter {
       if (!cfg.welcomeEnabled) return;
 
       const group = cfg.groups.find((g) => g.jid === ev.id);
+      const isWelcomeGroup = Boolean(cfg.welcomeGroupJid && ev.id === cfg.welcomeGroupJid);
       const isTargetGroup = Boolean(cfg.targetGroupJid && ev.id === cfg.targetGroupJid);
       const isGroupWelcomeEligible = Boolean(group && group.enabled && group.welcomeEnabled);
-      if (!isTargetGroup && !isGroupWelcomeEligible) {
+      if (!isWelcomeGroup && !isTargetGroup && !isGroupWelcomeEligible) {
         return;
       }
 
@@ -3250,6 +3479,7 @@ class WhatsAppBotManager extends EventEmitter {
     const groupName =
       cachedSubject ||
       cfgGroupName ||
+      (cfg.welcomeGroupJid === groupJid ? cfg.welcomeGroupName : '') ||
       (cfg.targetGroupJid === groupJid ? cfg.targetGroupName : '') ||
       'nosso grupo';
 
@@ -3335,11 +3565,16 @@ class WhatsAppBotManager extends EventEmitter {
     if (!this.sock || this.state !== 'connected') return;
     try {
       const groups = await this.sock.groupFetchAllParticipating();
-      const targetJid = configStore.get().targetGroupJid;
+      const cfgNow = configStore.get();
+      const targetJid = cfgNow.targetGroupJid;
+      const welcomeJid = cfgNow.welcomeGroupJid;
       for (const [jid, meta] of Object.entries(groups)) {
         configStore.upsertGroup(jid, meta.subject);
         if (targetJid && jid === targetJid && meta.subject) {
           configStore.update({ targetGroupName: meta.subject });
+        }
+        if (welcomeJid && jid === welcomeJid && meta.subject) {
+          configStore.update({ welcomeGroupName: meta.subject });
         }
         this.setCachedGroupMetadata(meta);
       }

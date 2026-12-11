@@ -68,6 +68,9 @@ export interface BotConfig {
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
+  welcomeGroupJid: string | null;
+  welcomeGroupName: string;
+  welcomeGroupInviteLink: string;
   welcomeMessage: string;
   welcomeBotLink: string;
   welcomeChannelLink: string;
@@ -116,6 +119,9 @@ export const DEFAULT_CONFIG: BotConfig = {
   clearPrivateChatsOnMessage: false,
   autoRegisterGroups: false,
   welcomeEnabled: false,
+  welcomeGroupJid: null,
+  welcomeGroupName: '',
+  welcomeGroupInviteLink: '',
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
   welcomeBotLink: '',
   welcomeChannelLink: '',
@@ -271,6 +277,14 @@ export class ConfigStore {
       clearPrivateChatsOnMessage: Boolean(parsed.clearPrivateChatsOnMessage ?? false),
       autoRegisterGroups: parsed.autoRegisterGroups ?? DEFAULT_CONFIG.autoRegisterGroups,
       welcomeEnabled: typeof parsed.welcomeEnabled === 'boolean' ? parsed.welcomeEnabled : false,
+      welcomeGroupJid:
+        typeof parsed.welcomeGroupJid === 'string' && parsed.welcomeGroupJid.endsWith('@g.us')
+          ? parsed.welcomeGroupJid
+          : null,
+      welcomeGroupName:
+        typeof parsed.welcomeGroupName === 'string' ? parsed.welcomeGroupName.trim() : '',
+      welcomeGroupInviteLink:
+        typeof parsed.welcomeGroupInviteLink === 'string' ? parsed.welcomeGroupInviteLink.trim() : '',
       welcomeMessage:
         typeof parsed.welcomeMessage === 'string' && parsed.welcomeMessage.trim()
           ? parsed.welcomeMessage.trim().slice(0, 1500)
@@ -469,6 +483,24 @@ export class ConfigStore {
       autoRegisterGroups: patch.autoRegisterGroups ?? this.config.autoRegisterGroups,
       welcomeEnabled:
         typeof patch.welcomeEnabled === 'boolean' ? patch.welcomeEnabled : this.config.welcomeEnabled,
+      welcomeGroupJid:
+        patch.welcomeGroupJid === null
+          ? null
+          : typeof patch.welcomeGroupJid === 'string' && patch.welcomeGroupJid.endsWith('@g.us')
+            ? patch.welcomeGroupJid
+            : this.config.welcomeGroupJid,
+      welcomeGroupName:
+        patch.welcomeGroupJid === null
+          ? ''
+          : typeof patch.welcomeGroupName === 'string'
+            ? patch.welcomeGroupName.trim()
+            : this.config.welcomeGroupName,
+      welcomeGroupInviteLink:
+        patch.welcomeGroupJid === null
+          ? ''
+          : typeof patch.welcomeGroupInviteLink === 'string'
+            ? patch.welcomeGroupInviteLink.trim()
+            : this.config.welcomeGroupInviteLink,
       welcomeMessage:
         typeof patch.welcomeMessage === 'string'
           ? patch.welcomeMessage.trim()
@@ -632,6 +664,35 @@ export class ConfigStore {
     this.persist(this.config);
   }
 
+  setWelcomeGroup(jid: string, name: string, inviteLink?: string): GroupConfig {
+    const cleanName = (name || '').trim() || jid.replace('@g.us', '');
+    const previousJid = this.config.welcomeGroupJid;
+    const existing = this.config.groups.find((g) => g.jid === jid);
+    // IMPORTANT: Welcome group sync must NEVER enable sticker delivery in that group.
+    const group = this.upsertGroup(jid, cleanName, {
+      enabled: existing ? existing.enabled : false,
+      welcomeEnabled: true,
+    });
+    this.config.welcomeGroupJid = jid;
+    this.config.welcomeGroupName = group.name;
+    if (typeof inviteLink === 'string' && inviteLink.trim()) {
+      this.config.welcomeGroupInviteLink = inviteLink.trim();
+    } else if (previousJid && previousJid !== jid) {
+      this.config.welcomeGroupInviteLink = '';
+    }
+    this.config.customized = true;
+    this.persist(this.config);
+    return group;
+  }
+
+  clearWelcomeGroup(): void {
+    this.config.welcomeGroupJid = null;
+    this.config.welcomeGroupName = '';
+    this.config.welcomeGroupInviteLink = '';
+    this.config.customized = true;
+    this.persist(this.config);
+  }
+
   removeGroup(jid: string): boolean {
     const before = this.config.groups.length;
     this.config.groups = this.config.groups.filter((g) => g.jid !== jid);
@@ -640,6 +701,12 @@ export class ConfigStore {
       this.config.targetGroupJid = null;
       this.config.targetGroupName = '';
       this.config.targetGroupInviteLink = '';
+      changed = true;
+    }
+    if (this.config.welcomeGroupJid === jid) {
+      this.config.welcomeGroupJid = null;
+      this.config.welcomeGroupName = '';
+      this.config.welcomeGroupInviteLink = '';
       changed = true;
     }
     if (changed) {

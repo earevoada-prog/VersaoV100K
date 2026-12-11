@@ -2034,6 +2034,25 @@ async function main() {
     const wBaseUrl = `http://127.0.0.1:${wPort}`;
 
     const welcomeMessagesSent: Array<{ jid: string; text: string; mentions: string[] }> = [];
+    const welcomeStickerRelays: Array<{ jid: string; message: proto.IMessage }> = [];
+    const welcomeOnlyGroupJid = '120363000000000088@g.us';
+    const welcomeOnlyInviteCode = 'WELCOMEONLYINVITE88';
+    const welcomeOnlyMeta: GroupMetadata = {
+      id: welcomeOnlyGroupJid,
+      subject: 'Grupo Boas-vindas VIP',
+      creation: Math.floor(Date.now() / 1000),
+      owner: '5511999990000:1@s.whatsapp.net',
+      size: 12,
+      participants: [
+        { id: '5511999990000:1@s.whatsapp.net', admin: 'admin' },
+        { id: '5511988887777@s.whatsapp.net', admin: null },
+      ],
+      announce: false,
+    };
+    const welcomeTestGroupsMap: Record<string, GroupMetadata> = {
+      ...groupsMap,
+      [welcomeOnlyGroupJid]: welcomeOnlyMeta,
+    };
     const botWelcomePriv = whatsappBot as unknown as {
       sock: WASocket | null;
       state: string;
@@ -2041,6 +2060,9 @@ async function main() {
       connectedUser: { id: string; name: string } | null;
       welcomeBatchDelayMs: number;
       recentWelcomedParticipants: Map<string, number>;
+      recentSentOutputHashes: Map<string, number>;
+      recentGroupSources: Map<string, number>;
+      recentRequesterStickers: Map<string, number>;
       pendingWelcomeBatches: Map<string, { jids: string[]; timer: ReturnType<typeof setTimeout>; sock: WASocket }>;
       handleGroupParticipantsUpdate: (
         sock: WASocket,
@@ -2073,7 +2095,7 @@ async function main() {
           welcomeBotLink: 'facasuafigurinhasom.onrender.com',
           welcomeChannelLink: 'https://whatsapp.com/channel/0029VaWELCOME99',
           welcomeMessage:
-            '{saudacao}! 👋\n🤖 Bot de figurinhas ({bot_name}): {bot_link}\n📢 Canal de figurinhas: {canal_link}',
+            '{saudacao}! 👋 ({grupo})\n🤖 Bot de figurinhas ({bot_name}): {bot_link}\n📢 Canal de figurinhas: {canal_link}',
         }),
       });
       assert.equal(saveWelcomeRes.status, 200);
@@ -2086,11 +2108,17 @@ async function main() {
 
       // 15c. Bot participant event handling + 5-person batching
       const wSock = createFakeSocket({
-        groups: groupsMap,
+        groups: welcomeTestGroupsMap,
+        inviteGroups: { [welcomeOnlyInviteCode]: welcomeOnlyMeta },
         onSendMessage: async (jid, content) => {
           welcomeMessagesSent.push({ jid, text: content.text || '', mentions: content.mentions || [] });
         },
-        onRelay: async () => {},
+        onRelay: async (jid, message, opts) => {
+          welcomeStickerRelays.push({ jid, message });
+          setImmediate(() =>
+            whatsappBot.handleServerMessageAck({ attrs: { id: opts.messageId!, from: jid } })
+          );
+        },
       });
       botWelcomePriv.manualDisconnect = false;
       botWelcomePriv.sock = wSock;
@@ -2172,6 +2200,127 @@ async function main() {
         'All 5 joiners must be tagged in one single sentence'
       );
       assert.equal(configStore.get().stats.welcomesSent, welcomesBefore + 2);
+
+      // 15d. Dedicated Welcome Group isolation: syncing welcomeGroupJid MUST NOT set targetGroupJid or send stickers to that group!
+      const clearTargetRes = await fetch(`${wBaseUrl}/api/admin/bot/target-group`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${wToken}` },
+      });
+      assert.equal(clearTargetRes.status, 200);
+      assert.equal(configStore.get().targetGroupJid, null);
+
+      const syncWelcomeLinkRes = await fetch(`${wBaseUrl}/api/admin/bot/sync-welcome-group-link`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${wToken}` },
+        body: JSON.stringify({ inviteLink: `https://chat.whatsapp.com/${welcomeOnlyInviteCode}` }),
+      });
+      assert.equal(syncWelcomeLinkRes.status, 200);
+      const syncWelcomeLinkJson = (await syncWelcomeLinkRes.json()) as {
+        config: {
+          welcomeGroupJid: string | null;
+          welcomeGroupName: string;
+          targetGroupJid: string | null;
+          groups: Array<{ jid: string; enabled: boolean }>;
+        };
+      };
+      assert.equal(syncWelcomeLinkJson.config.welcomeGroupJid, welcomeOnlyGroupJid);
+      assert.equal(syncWelcomeLinkJson.config.welcomeGroupName, 'Grupo Boas-vindas VIP');
+      assert.equal(
+        syncWelcomeLinkJson.config.targetGroupJid,
+        null,
+        'Syncing welcome group MUST NOT set targetGroupJid'
+      );
+      assert.equal(
+        syncWelcomeLinkJson.config.groups.find((g) => g.jid === welcomeOnlyGroupJid)?.enabled,
+        false,
+        'Welcome group must keep sticker delivery disabled'
+      );
+
+      const selectWelcomeRes = await fetch(`${wBaseUrl}/api/admin/bot/select-welcome-group`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${wToken}` },
+        body: JSON.stringify({ jid: welcomeOnlyGroupJid }),
+      });
+      assert.equal(selectWelcomeRes.status, 200);
+      assert.equal(configStore.get().targetGroupJid, null);
+
+      const verifyWelcomeRes = await fetch(`${wBaseUrl}/api/admin/bot/verify-welcome-group`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${wToken}` },
+      });
+      assert.equal(verifyWelcomeRes.status, 200);
+      const verifyWelcomeJson = (await verifyWelcomeRes.json()) as {
+        verification: { jid: string; name: string; isMember: boolean };
+      };
+      assert.equal(verifyWelcomeJson.verification.jid, welcomeOnlyGroupJid);
+      assert.equal(verifyWelcomeJson.verification.isMember, true);
+
+      // Welcome greeting works on welcomeOnlyGroupJid even with targetGroupJid === null and enabled === false
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: welcomeOnlyGroupJid,
+        action: 'add',
+        participants: ['5511944440001@s.whatsapp.net'],
+      });
+      await new Promise((res) => setTimeout(res, 110));
+      assert.equal(welcomeMessagesSent.length, 3);
+      assert.equal(welcomeMessagesSent[2].jid, welcomeOnlyGroupJid);
+      assert.ok(welcomeMessagesSent[2].text.includes('Grupo Boas-vindas VIP'));
+      assert.ok(welcomeMessagesSent[2].text.includes('@5511944440001'));
+
+      // Stickers submitted on site MUST go ONLY to Channel (@newsletter) and NEVER to welcomeOnlyGroupJid
+      const isolationChannelJid = '120363999999999988@newsletter';
+      configStore.setTargetChannel(
+        isolationChannelJid,
+        'Canal Exclusivo Figurinhas',
+        'https://whatsapp.com/channel/0029VaWELCOME99'
+      );
+      configStore.update({
+        channelBroadcastEnabled: true,
+        optimization: { ...configStore.get().optimization, cooldownSec: 0 },
+      });
+      botWelcomePriv.recentSentOutputHashes.clear();
+      botWelcomePriv.recentGroupSources.clear();
+      botWelcomePriv.recentRequesterStickers.clear();
+      welcomeStickerRelays.length = 0;
+
+      const isoForm = new FormData();
+      isoForm.append('media', new Blob([fs.readFileSync(avInput)], { type: 'video/mp4' }), 'welcome_iso_test.mp4');
+      isoForm.append('withAudio', 'true');
+      isoForm.append('requesterName', 'WelcomeIsolationTester');
+      const isoRes = await fetch(`${wBaseUrl}/api/public/stickers/upload`, {
+        method: 'POST',
+        body: isoForm,
+      });
+      assert.equal(isoRes.status, 202);
+      const { job: isoJob } = (await isoRes.json()) as { job: { id: string } };
+      const isoDeadline = Date.now() + 30000;
+      let isoDone: { status: string; error?: string } | null = null;
+      while (Date.now() < isoDeadline) {
+        const pollRes = await fetch(`${wBaseUrl}/api/public/jobs/${encodeURIComponent(isoJob.id)}`);
+        const pollJson = (await pollRes.json()) as { status: string; error?: string };
+        if (pollJson.status === 'done' || pollJson.status === 'error') {
+          isoDone = pollJson;
+          break;
+        }
+        await new Promise((res) => setTimeout(res, 100));
+      }
+      assert.ok(isoDone, 'Isolation job timed out');
+      assert.equal(isoDone.status, 'done', `Isolation job failed: ${isoDone.error}`);
+      assert.equal(welcomeStickerRelays.length, 1, 'Exactly one sticker relay (Channel only) must occur');
+      assert.equal(welcomeStickerRelays[0].jid, isolationChannelJid);
+      assert.equal(
+        welcomeStickerRelays.some((r) => r.jid === welcomeOnlyGroupJid),
+        false,
+        'Welcome group MUST NEVER receive stickers'
+      );
+
+      // Unlink welcome group cleanly
+      const unlinkWelcomeRes = await fetch(`${wBaseUrl}/api/admin/bot/welcome-group`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${wToken}` },
+      });
+      assert.equal(unlinkWelcomeRes.status, 200);
+      assert.equal(configStore.get().welcomeGroupJid, null);
     } finally {
       botWelcomePriv.welcomeBatchDelayMs = prevWelcomeDelay;
       for (const b of botWelcomePriv.pendingWelcomeBatches.values()) {

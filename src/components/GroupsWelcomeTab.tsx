@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Globe,
   Link2,
-  Lock,
   Megaphone,
   MessageSquareOff,
   Pencil,
@@ -21,17 +20,17 @@ import {
 import {
   clearTargetChannel,
   clearTargetGroup,
+  clearWelcomeGroup,
   deleteGroup,
   lookupChannelByLink,
   lookupGroupByLink,
-  selectParticipatingGroup,
+  selectWelcomeGroup,
   syncChannelByLink,
-  syncGroupByLink,
+  syncWelcomeGroupByLink,
   syncWhatsAppGroups,
   updateBotConfig,
-  updateGroup,
   verifyTargetChannel,
-  verifyTargetGroup,
+  verifyWelcomeGroup,
 } from '../api';
 import type { ChannelLookupPreview, DashboardState, GroupLookupPreview } from '../types';
 
@@ -123,14 +122,13 @@ export function GroupsWelcomeTab({
   );
   const [welcomePreviewMode, setWelcomePreviewMode] = useState<1 | 5>(5);
 
-  const [inviteLink, setInviteLink] = useState(config.targetGroupInviteLink || '');
-  const [publicInviteInput, setPublicInviteInput] = useState(config.targetGroupInviteLink || '');
-  const [savingInviteLink, setSavingInviteLink] = useState(false);
-  const [lookupPreview, setLookupPreview] = useState<GroupLookupPreview | null>(null);
-  const [searchingLink, setSearchingLink] = useState(false);
-  const [syncingLink, setSyncingLink] = useState(false);
+  const [welcomeInviteLink, setWelcomeInviteLink] = useState(config.welcomeGroupInviteLink || '');
+  const [welcomeLookupPreview, setWelcomeLookupPreview] = useState<GroupLookupPreview | null>(null);
+  const [searchingWelcomeLink, setSearchingWelcomeLink] = useState(false);
+  const [syncingWelcomeLink, setSyncingWelcomeLink] = useState(false);
   const [searchingAccountGroups, setSearchingAccountGroups] = useState(false);
-  const [verifyingGroup, setVerifyingGroup] = useState(false);
+  const [verifyingWelcomeGroup, setVerifyingWelcomeGroup] = useState(false);
+  const [unlinkingLegacyGroup, setUnlinkingLegacyGroup] = useState(false);
   const [groupFilter, setGroupFilter] = useState('');
 
   const [clearPrivate, setClearPrivate] = useState(config.clearPrivateChatsOnMessage ?? false);
@@ -157,11 +155,10 @@ export function GroupsWelcomeTab({
   }, [config.clearPrivateChatsOnMessage]);
 
   useEffect(() => {
-    setPublicInviteInput(config.targetGroupInviteLink || '');
-    if (config.targetGroupInviteLink) {
-      setInviteLink(config.targetGroupInviteLink);
+    if (config.welcomeGroupInviteLink) {
+      setWelcomeInviteLink(config.welcomeGroupInviteLink);
     }
-  }, [config.targetGroupInviteLink]);
+  }, [config.welcomeGroupInviteLink]);
 
   useEffect(() => {
     setPublicChannelInviteInput(config.targetChannelInviteLink || '');
@@ -183,9 +180,6 @@ export function GroupsWelcomeTab({
   }, [config.welcomeBotLink, config.welcomeChannelLink, config.welcomeMessage, welcomeEditing]);
 
   const isConnected = bot.connectionState === 'connected';
-  const lockedGroup = config.targetGroupJid
-    ? config.groups.find((g) => g.jid === config.targetGroupJid)
-    : undefined;
 
   async function handleToggleWelcome() {
     setTogglingWelcome(true);
@@ -260,41 +254,43 @@ export function GroupsWelcomeTab({
     }
   }
 
-  async function handleLookupGroup() {
-    if (!inviteLink.trim()) return;
-    setSearchingLink(true);
+  async function handleLookupWelcomeGroup() {
+    if (!welcomeInviteLink.trim()) return;
+    setSearchingWelcomeLink(true);
     setFeedback(null);
     setErrorMsg(null);
-    setLookupPreview(null);
+    setWelcomeLookupPreview(null);
     try {
-      const res = await lookupGroupByLink(adminToken, inviteLink);
-      setLookupPreview(res.group);
+      const res = await lookupGroupByLink(adminToken, welcomeInviteLink);
+      setWelcomeLookupPreview(res.group);
       onStateUpdate(res.state);
-      setFeedback(`Canal encontrado: "${res.group.name}" (${res.group.size} membros). Clique em "Usar e travar este canal" para confirmar.`);
-    } catch (err) {
-      setErrorMsg((err as Error).message);
-    } finally {
-      setSearchingLink(false);
-    }
-  }
-
-  async function handleSyncByLink(e: FormEvent) {
-    e.preventDefault();
-    if (!inviteLink.trim()) return;
-    setSyncingLink(true);
-    setFeedback(null);
-    setErrorMsg(null);
-    try {
-      const next = await syncGroupByLink(adminToken, inviteLink);
-      setLookupPreview(null);
-      onStateUpdate(next);
       setFeedback(
-        `Canal "${next.config.targetGroupName}" sincronizado! Todas as figurinhas do site e comandos irão somente para ele.`
+        `Grupo encontrado: "${res.group.name}" (${res.group.size} membros). Clique em "Usar para boas-vindas" para confirmar.`
       );
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
-      setSyncingLink(false);
+      setSearchingWelcomeLink(false);
+    }
+  }
+
+  async function handleSyncWelcomeByLink(e: FormEvent) {
+    e.preventDefault();
+    if (!welcomeInviteLink.trim()) return;
+    setSyncingWelcomeLink(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const next = await syncWelcomeGroupByLink(adminToken, welcomeInviteLink);
+      setWelcomeLookupPreview(null);
+      onStateUpdate(next);
+      setFeedback(
+        `Grupo "${next.config.welcomeGroupName}" sincronizado para boas-vindas! Nenhuma figurinha será enviada nele.`
+      );
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setSyncingWelcomeLink(false);
     }
   }
 
@@ -305,7 +301,7 @@ export function GroupsWelcomeTab({
     try {
       const next = await syncWhatsAppGroups(adminToken);
       onStateUpdate(next);
-      setFeedback(`Lista atualizada: ${next.config.groups.length} canal(is) encontrado(s) nesta conta.`);
+      setFeedback(`Lista atualizada: ${next.config.groups.length} grupo(s) encontrado(s) nesta conta.`);
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -313,39 +309,19 @@ export function GroupsWelcomeTab({
     }
   }
 
-  async function handleSelectAccountGroup(jid: string) {
+  async function handleSelectWelcomeAccountGroup(jid: string) {
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const next = await selectParticipatingGroup(adminToken, jid);
-      setLookupPreview(null);
-      setInviteLink(next.config.targetGroupInviteLink || '');
-      onStateUpdate(next);
-      setFeedback(`Canal "${next.config.targetGroupName}" selecionado para receber todas as figurinhas.`);
-    } catch (err) {
-      setErrorMsg((err as Error).message);
-    }
-  }
-
-  async function handleSavePublicInviteLink(e: FormEvent) {
-    e.preventDefault();
-    setSavingInviteLink(true);
-    setFeedback(null);
-    setErrorMsg(null);
-    try {
-      const next = await updateBotConfig(adminToken, {
-        targetGroupInviteLink: publicInviteInput.trim(),
-      });
+      const next = await selectWelcomeGroup(adminToken, jid);
+      setWelcomeLookupPreview(null);
+      setWelcomeInviteLink(next.config.welcomeGroupInviteLink || '');
       onStateUpdate(next);
       setFeedback(
-        next.config.targetGroupInviteLink
-          ? 'Link do canal salvo.'
-          : 'Link do canal removido.'
+        `Grupo "${next.config.welcomeGroupName}" selecionado somente para boas-vindas! As figurinhas continuam indo apenas para o canal.`
       );
     } catch (err) {
       setErrorMsg((err as Error).message);
-    } finally {
-      setSavingInviteLink(false);
     }
   }
 
@@ -371,41 +347,56 @@ export function GroupsWelcomeTab({
     }
   }
 
-  async function handleUnlinkTarget() {
+  async function handleUnlinkWelcomeGroup() {
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const next = await clearTargetGroup(adminToken);
+      const next = await clearWelcomeGroup(adminToken);
       onStateUpdate(next);
-      setInviteLink('');
-      setLookupPreview(null);
-      setFeedback('Canal desvinculado. Cole outro link ou busque um canal acima.');
+      setWelcomeInviteLink('');
+      setWelcomeLookupPreview(null);
+      setFeedback('Grupo de boas-vindas desvinculado.');
     } catch (err) {
       setErrorMsg((err as Error).message);
     }
   }
 
-  async function handleVerifyTargetGroup() {
-    setVerifyingGroup(true);
+  async function handleVerifyWelcomeGroup() {
+    setVerifyingWelcomeGroup(true);
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const res = await verifyTargetGroup(adminToken);
+      const res = await verifyWelcomeGroup(adminToken);
       onStateUpdate(res.state);
       const v = res.verification;
       if (v.isAdminOnly && !v.isAdmin) {
         setErrorMsg(
-          `Canal "${v.name}" encontrado (${v.participantCount} membros), mas está fechado só para administradores e o bot não é admin.`
+          `Grupo "${v.name}" encontrado (${v.participantCount} membros), mas está fechado só para administradores e o bot não é admin para enviar boas-vindas.`
         );
       } else {
         setFeedback(
-          `Filtro confirmado: o bot está ativo dentro de "${v.name}" (${v.participantCount} membros) e pronto para entregar figurinhas.`
+          `Grupo de boas-vindas confirmado: o bot está ativo em "${v.name}" (${v.participantCount} membros) e pronto para dar boas-vindas.`
         );
       }
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
-      setVerifyingGroup(false);
+      setVerifyingWelcomeGroup(false);
+    }
+  }
+
+  async function handleClearLegacyTargetGroup() {
+    setUnlinkingLegacyGroup(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const next = await clearTargetGroup(adminToken);
+      onStateUpdate(next);
+      setFeedback('Envio de figurinhas no grupo antigo desativado. As figurinhas agora vão somente para o canal.');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setUnlinkingLegacyGroup(false);
     }
   }
 
@@ -429,14 +420,6 @@ export function GroupsWelcomeTab({
       setErrorMsg((err as Error).message);
     } finally {
       setSavingPrivate(false);
-    }
-  }
-
-  async function handleToggleGroup(jid: string, val: boolean) {
-    try {
-      onStateUpdate(await updateGroup(adminToken, jid, { enabled: val }));
-    } catch (err) {
-      setErrorMsg((err as Error).message);
     }
   }
 
@@ -636,10 +619,11 @@ export function GroupsWelcomeTab({
 
         <div className="p-6 space-y-4">
           {config.welcomeEnabled &&
+            !config.welcomeGroupJid &&
             !config.targetGroupJid &&
             !config.groups.some((g) => g.enabled && g.welcomeEnabled) && (
               <div className="p-3 rounded-lg bg-amber-950/50 border border-amber-700/70 text-xs text-amber-200">
-                Sincronize ou ative o grupo destino abaixo para que o bot saiba em qual grupo enviar as boas-vindas.
+                Sincronize o grupo de boas-vindas na seção logo abaixo para que o bot saiba em qual grupo dar as boas-vindas (esse grupo não receberá figurinhas).
               </div>
             )}
 
@@ -696,7 +680,7 @@ export function GroupsWelcomeTab({
                   {buildClientWelcomePreview({
                     template: config.welcomeMessage || DEFAULT_WELCOME_TEMPLATE,
                     botName: config.botName || 'Neitan',
-                    groupName: config.targetGroupName || 'Grupo de Figurinhas',
+                    groupName: config.welcomeGroupName || config.targetGroupName || 'Grupo de Figurinhas',
                     botLink: config.welcomeBotLink || '',
                     channelLink: config.welcomeChannelLink || config.targetChannelInviteLink || '',
                     sampleCount: welcomePreviewMode,
@@ -823,7 +807,7 @@ export function GroupsWelcomeTab({
                   {buildClientWelcomePreview({
                     template: welcomeMessageInput,
                     botName: config.botName || 'Neitan',
-                    groupName: config.targetGroupName || 'Grupo de Figurinhas',
+                    groupName: config.welcomeGroupName || config.targetGroupName || 'Grupo de Figurinhas',
                     botLink: welcomeBotLinkInput,
                     channelLink: welcomeChannelLinkInput || config.targetChannelInviteLink || '',
                     sampleCount: welcomePreviewMode,
@@ -911,137 +895,143 @@ export function GroupsWelcomeTab({
         </form>
       </section>
 
-      {/* Exclusive Group Link + Search Group */}
+      {/* Dedicated Welcome Group Sync Section (NEVER sends stickers to this group) */}
       <section className="bg-[#121318] border border-zinc-800 rounded-xl overflow-hidden">
         <div className="p-6 border-b border-zinc-800 flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400 shrink-0">
+          <div className="w-10 h-10 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
             <Link2 className="w-5 h-5" />
           </div>
           <div>
             <h2 className="text-base font-semibold text-white">
-              Link de Convite e Buscar Canal Secundário
+              Grupo de Boas-vindas (Somente Boas-vindas)
             </h2>
             <p className="text-xs text-zinc-400 mt-1">
-              Opcional: cole um link de convite (<span className="font-mono text-zinc-300">chat.whatsapp.com</span>) para <strong className="text-zinc-200">buscar</strong> ou <strong className="text-zinc-200">sincronizar</strong> um canal de comunidade como destino adicional.
+              Sincronize aqui o grupo onde o bot vai dar as boas-vindas aos novos membros pelo link (<span className="font-mono text-zinc-300">chat.whatsapp.com</span>) ou escolhendo da conta. <strong className="text-zinc-200">Nenhuma figurinha será enviada nesse grupo</strong> — elas vão apenas para o canal abaixo.
             </p>
           </div>
         </div>
 
         <div className="p-6 space-y-5">
-          <form onSubmit={handleSyncByLink} className="flex flex-col md:flex-row gap-3">
+          {config.targetGroupJid && (
+            <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-800/70 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="min-w-0">
+                <p className="font-semibold text-amber-200">
+                  Grupo antigo de envio de figurinhas ainda vinculado: {config.targetGroupName || config.targetGroupJid}
+                </p>
+                <p className="text-amber-300/90 mt-0.5">
+                  Desative para garantir que as figurinhas não sejam enviadas nesse grupo e fiquem somente no canal.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={unlinkingLegacyGroup}
+                onClick={handleClearLegacyTargetGroup}
+                className="px-3.5 py-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
+              >
+                {unlinkingLegacyGroup ? 'Removendo...' : 'Parar envio de figurinhas no grupo'}
+              </button>
+            </div>
+          )}
+
+          <form onSubmit={handleSyncWelcomeByLink} className="flex flex-col md:flex-row gap-3">
             <input
               type="text"
-              value={inviteLink}
-              onChange={(e) => setInviteLink(e.target.value)}
-              placeholder="https://chat.whatsapp.com/SeuLinkDoCanalAqui"
+              value={welcomeInviteLink}
+              onChange={(e) => setWelcomeInviteLink(e.target.value)}
+              placeholder="https://chat.whatsapp.com/SeuGrupoDeBoasVindas"
               className="flex-1 min-w-0 px-3.5 py-2.5 text-sm font-mono bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
             />
             <button
               type="button"
-              onClick={handleLookupGroup}
-              disabled={!isConnected || searchingLink || !inviteLink.trim()}
+              onClick={handleLookupWelcomeGroup}
+              disabled={!isConnected || searchingWelcomeLink || !welcomeInviteLink.trim()}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#09090B] hover:bg-zinc-900 disabled:opacity-50 border border-zinc-800 text-zinc-200 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <Search className={`w-4 h-4 ${searchingLink ? 'animate-pulse' : ''}`} />
-              {searchingLink ? 'Buscando...' : 'Buscar canal'}
+              <Search className={`w-4 h-4 ${searchingWelcomeLink ? 'animate-pulse' : ''}`} />
+              {searchingWelcomeLink ? 'Buscando...' : 'Buscar grupo'}
             </button>
             <button
               type="submit"
-              disabled={!isConnected || syncingLink || !inviteLink.trim()}
+              disabled={!isConnected || syncingWelcomeLink || !welcomeInviteLink.trim()}
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-4 h-4 ${syncingLink ? 'animate-spin' : ''}`} />
-              {syncingLink ? 'Sincronizando...' : 'Sincronizar canal'}
+              <RefreshCw className={`w-4 h-4 ${syncingWelcomeLink ? 'animate-spin' : ''}`} />
+              {syncingWelcomeLink ? 'Sincronizando...' : 'Sincronizar boas-vindas'}
             </button>
           </form>
 
           {!isConnected && (
             <p className="text-xs text-amber-300">
-              Conecte o WhatsApp na aba <strong className="text-amber-200">Conexão e Fila</strong> para buscar ou sincronizar canais.
+              Conecte o WhatsApp na aba <strong className="text-amber-200">Conexão e Fila</strong> para buscar ou sincronizar o grupo de boas-vindas.
             </p>
           )}
 
-          {lookupPreview && (
+          {welcomeLookupPreview && (
             <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 flex flex-wrap items-center justify-between gap-4">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-zinc-400">
-                  Canal encontrado pelo link
+                  Grupo encontrado pelo link
                 </p>
                 <p className="text-sm font-semibold text-white mt-0.5 truncate">
-                  {lookupPreview.name}
+                  {welcomeLookupPreview.name}
                 </p>
                 <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                  {lookupPreview.size} membro(s) ·{' '}
-                  {lookupPreview.alreadyJoined
-                    ? 'Bot já está no canal'
-                    : 'Entra no canal ao sincronizar'}
+                  {welcomeLookupPreview.size} membro(s) ·{' '}
+                  {welcomeLookupPreview.alreadyJoined
+                    ? 'Bot já está no grupo'
+                    : 'Entra no grupo ao sincronizar'}
                 </p>
               </div>
               <button
                 type="button"
-                disabled={syncingLink}
+                disabled={syncingWelcomeLink}
                 onClick={() => {
                   const fakeEvt = { preventDefault() {} } as FormEvent;
-                  handleSyncByLink(fakeEvt);
+                  handleSyncWelcomeByLink(fakeEvt);
                 }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Usar e travar este canal
+                Usar para boas-vindas
               </button>
             </div>
           )}
 
-          {config.targetGroupJid ? (
-            <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/60 space-y-4">
+          {config.welcomeGroupJid ? (
+            <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/60 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-start gap-3 min-w-0">
                   <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-white truncate">
-                        {config.targetGroupName || lockedGroup?.name || 'Canal Sincronizado'}
+                        {config.welcomeGroupName || 'Grupo de Boas-vindas Sincronizado'}
                       </span>
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-300">
-                        <Lock className="w-3 h-3" />
-                        Exclusivo neste canal
+                        <UserPlus className="w-3 h-3" />
+                        Somente boas-vindas (não envia figurinhas)
                       </span>
                     </div>
                     <p className="text-xs font-mono text-zinc-400 mt-0.5 truncate">
-                      {config.targetGroupJid}
-                      {lockedGroup ? ` · ${lockedGroup.totalStickers} figurinha(s)` : ''}
+                      {config.welcomeGroupJid}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {lockedGroup && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleGroup(lockedGroup.jid, !lockedGroup.enabled)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap transition-colors ${
-                        lockedGroup.enabled
-                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                          : 'bg-[#09090B] border-zinc-800 text-zinc-400'
-                      }`}
-                    >
-                      {lockedGroup.enabled ? 'Bot Ativo' : 'Bot Pausado'}
-                    </button>
-                  )}
-
                   <button
                     type="button"
-                    disabled={!isConnected || verifyingGroup}
-                    onClick={handleVerifyTargetGroup}
+                    disabled={!isConnected || verifyingWelcomeGroup}
+                    onClick={handleVerifyWelcomeGroup}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-emerald-950/60 hover:bg-emerald-900/60 disabled:opacity-50 border border-emerald-700/70 text-emerald-200 rounded-lg whitespace-nowrap"
                   >
-                    <CheckCircle2 className={`w-3.5 h-3.5 ${verifyingGroup ? 'animate-pulse' : ''}`} />
-                    {verifyingGroup ? 'Verificando...' : 'Verificar canal'}
+                    <CheckCircle2 className={`w-3.5 h-3.5 ${verifyingWelcomeGroup ? 'animate-pulse' : ''}`} />
+                    {verifyingWelcomeGroup ? 'Verificando...' : 'Verificar grupo'}
                   </button>
 
                   <button
                     type="button"
-                    onClick={handleUnlinkTarget}
+                    onClick={handleUnlinkWelcomeGroup}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-red-950/40 hover:bg-red-900/50 border border-red-900/70 text-red-300 rounded-lg whitespace-nowrap"
                   >
                     <Unlink className="w-3.5 h-3.5" />
@@ -1052,44 +1042,19 @@ export function GroupsWelcomeTab({
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-zinc-400">
-              Nenhum canal secundário travado no momento. Cole o link acima e clique em <strong className="text-zinc-200">Buscar canal</strong> ou <strong className="text-zinc-200">Sincronizar canal</strong>, ou busque nos canais já conectados abaixo.
+              Nenhum grupo de boas-vindas vinculado ainda. Cole o link do grupo acima e clique em <strong className="text-zinc-200">Sincronizar boas-vindas</strong>, ou selecione um grupo já conectado abaixo.
             </div>
           )}
 
-          {/* Optional internal/channel invite link setting */}
-          <form onSubmit={handleSavePublicInviteLink} className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-2">
-            <label htmlFor="public-invite-link" className="block text-xs font-medium text-zinc-300">
-              Link de convite de comunidade (opcional — apenas referência interna)
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                id="public-invite-link"
-                type="text"
-                value={publicInviteInput}
-                onChange={(e) => setPublicInviteInput(e.target.value)}
-                placeholder="https://chat.whatsapp.com/..."
-                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono bg-[#121318] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
-              />
-              <button
-                type="submit"
-                disabled={savingInviteLink}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg whitespace-nowrap shrink-0"
-              >
-                <Save className="w-3.5 h-3.5" />
-                {savingInviteLink ? 'Salvando...' : 'Salvar link'}
-              </button>
-            </div>
-          </form>
-
-          {/* Search participating channels from connected WhatsApp account */}
+          {/* Search participating groups from connected WhatsApp account */}
           <div className="pt-3 border-t border-zinc-800 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-semibold text-zinc-200">
-                  Buscar canais da conta conectada
+                  Buscar grupos da conta conectada
                 </p>
                 <p className="text-xs text-zinc-400">
-                  Liste os chats de comunidade em que seu WhatsApp já participa e selecione com 1 clique.
+                  Liste os grupos em que seu WhatsApp já participa e selecione qual deles receberá as boas-vindas.
                 </p>
               </div>
               <button
@@ -1099,7 +1064,7 @@ export function GroupsWelcomeTab({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-white rounded-lg whitespace-nowrap shrink-0"
               >
                 <Users className="w-3.5 h-3.5" />
-                {searchingAccountGroups ? 'Buscando canais...' : 'Buscar canais da conta'}
+                {searchingAccountGroups ? 'Buscando grupos...' : 'Buscar grupos da conta'}
               </button>
             </div>
 
@@ -1109,17 +1074,17 @@ export function GroupsWelcomeTab({
                   type="search"
                   value={groupFilter}
                   onChange={(e) => setGroupFilter(e.target.value)}
-                  placeholder="Filtrar canal pelo nome..."
+                  placeholder="Filtrar grupo pelo nome..."
                   className="w-full px-3 py-2 text-xs bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
                 />
                 <div className="divide-y divide-zinc-800 border border-zinc-800 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
                   {filteredGroups.length === 0 ? (
                     <p className="px-4 py-3 text-xs text-zinc-400 bg-[#09090B]">
-                      Nenhum canal encontrado para &ldquo;{groupFilter}&rdquo;.
+                      Nenhum grupo encontrado para &ldquo;{groupFilter}&rdquo;.
                     </p>
                   ) : (
                     filteredGroups.map((grp) => {
-                      const isCurrent = config.targetGroupJid === grp.jid;
+                      const isCurrent = config.welcomeGroupJid === grp.jid;
                       return (
                         <div
                           key={grp.jid}
@@ -1132,12 +1097,12 @@ export function GroupsWelcomeTab({
                           <div className="flex items-center gap-2 shrink-0">
                             {isCurrent ? (
                               <span className="text-xs font-semibold text-emerald-400">
-                                Selecionado
+                                Sincronizado (Boas-vindas)
                               </span>
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => handleSelectAccountGroup(grp.jid)}
+                                onClick={() => handleSelectWelcomeAccountGroup(grp.jid)}
                                 className="px-2.5 py-1 text-xs font-semibold bg-blue-500/15 hover:bg-blue-500/25 text-blue-300 border border-blue-500/30 rounded-md whitespace-nowrap"
                               >
                                 Selecionar

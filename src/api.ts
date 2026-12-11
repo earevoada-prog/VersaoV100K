@@ -227,6 +227,58 @@ export async function verifyTargetGroup(token: string) {
   );
 }
 
+export async function syncWelcomeGroupByLink(token: string, inviteLink: string) {
+  return apiFetch<DashboardState>(
+    '/api/admin/bot/sync-welcome-group-link',
+    {
+      method: 'POST',
+      body: JSON.stringify({ inviteLink }),
+    },
+    token
+  );
+}
+
+export async function selectWelcomeGroup(token: string, jid: string, inviteLink?: string) {
+  return apiFetch<DashboardState>(
+    '/api/admin/bot/select-welcome-group',
+    {
+      method: 'POST',
+      body: JSON.stringify({ jid, inviteLink }),
+    },
+    token
+  );
+}
+
+export async function verifyWelcomeGroup(token: string) {
+  return apiFetch<{
+    verification: {
+      jid: string;
+      name: string;
+      isMember: boolean;
+      isAdmin: boolean;
+      isAdminOnly: boolean;
+      participantCount: number;
+    };
+    state: DashboardState;
+  }>(
+    '/api/admin/bot/verify-welcome-group',
+    {
+      method: 'POST',
+    },
+    token
+  );
+}
+
+export async function clearWelcomeGroup(token: string) {
+  return apiFetch<DashboardState>(
+    '/api/admin/bot/welcome-group',
+    {
+      method: 'DELETE',
+    },
+    token
+  );
+}
+
 export async function lookupChannelByLink(token: string, channelInput: string) {
   return apiFetch<{ channel: ChannelLookupPreview; state: DashboardState }>(
     '/api/admin/bot/lookup-channel-link',

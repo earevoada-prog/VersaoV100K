@@ -400,6 +400,35 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         body.targetGroupInviteLink = '';
       }
     }
+    if (typeof body.welcomeGroupInviteLink === 'string') {
+      const rawWelcomeLink = body.welcomeGroupInviteLink.trim();
+      if (rawWelcomeLink) {
+        const normalized = /^https?:\/\//i.test(rawWelcomeLink)
+          ? rawWelcomeLink
+          : `https://${rawWelcomeLink}`;
+        let parsed: URL;
+        try {
+          parsed = new URL(normalized);
+        } catch {
+          res.status(400).json({ error: 'Link de convite do grupo de boas-vindas inválido.' });
+          return;
+        }
+        const host = parsed.hostname.toLowerCase();
+        if (
+          (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+          (host !== 'chat.whatsapp.com' && !host.endsWith('.whatsapp.com'))
+        ) {
+          res.status(400).json({
+            error: 'Informe um link oficial de grupo do WhatsApp (https://chat.whatsapp.com/...).',
+          });
+          return;
+        }
+        parsed.protocol = 'https:';
+        body.welcomeGroupInviteLink = parsed.toString();
+      } else {
+        body.welcomeGroupInviteLink = '';
+      }
+    }
     if (typeof body.targetChannelInviteLink === 'string') {
       const rawChannelLink = body.targetChannelInviteLink.trim();
       if (rawChannelLink) {
@@ -566,6 +595,73 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
+  });
+
+  app.post('/api/admin/bot/sync-welcome-group-link', requireAdmin, async (req, res) => {
+    const inviteLink = typeof req.body?.inviteLink === 'string' ? req.body.inviteLink.trim() : '';
+    if (!inviteLink) {
+      res.status(400).json({ error: 'Cole o link de convite do grupo de boas-vindas.' });
+      return;
+    }
+    try {
+      await whatsappBot.syncWelcomeGroupByInviteLink(inviteLink);
+      res.json(buildAdminStatePayload());
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/bot/select-welcome-group', requireAdmin, async (req, res) => {
+    const jid = typeof req.body?.jid === 'string' ? req.body.jid.trim() : '';
+    const rawInviteLink = typeof req.body?.inviteLink === 'string' ? req.body.inviteLink.trim() : '';
+    if (!jid || !jid.endsWith('@g.us')) {
+      res.status(400).json({ error: 'Selecione um grupo válido para boas-vindas.' });
+      return;
+    }
+    let inviteLink: string | undefined;
+    if (rawInviteLink) {
+      try {
+        const normalized = /^https?:\/\//i.test(rawInviteLink)
+          ? rawInviteLink
+          : `https://${rawInviteLink}`;
+        const parsed = new URL(normalized);
+        const host = parsed.hostname.toLowerCase();
+        if (
+          (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+          (host !== 'chat.whatsapp.com' && !host.endsWith('.whatsapp.com'))
+        ) {
+          res.status(400).json({ error: 'Informe um link oficial de grupo do WhatsApp.' });
+          return;
+        }
+        parsed.protocol = 'https:';
+        inviteLink = parsed.toString();
+      } catch {
+        res.status(400).json({ error: 'Link de convite do grupo inválido.' });
+        return;
+      }
+    }
+    try {
+      await whatsappBot.selectWelcomeGroup(jid, inviteLink);
+      res.json(buildAdminStatePayload());
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/bot/verify-welcome-group', requireAdmin, async (_req, res) => {
+    try {
+      const verification = await whatsappBot.verifyConfiguredWelcomeGroup();
+      res.json({ verification, state: buildAdminStatePayload() });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/admin/bot/welcome-group', requireAdmin, (_req, res) => {
+    configStore.clearWelcomeGroup();
+    whatsappBot.addLog('info', 'Grupo de boas-vindas desvinculado.');
+    whatsappBot.emit('update', whatsappBot.getSnapshot());
+    res.json(buildAdminStatePayload());
   });
 
   app.post('/api/admin/bot/lookup-channel-link', requireAdmin, async (req, res) => {

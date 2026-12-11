@@ -68,6 +68,9 @@ export interface BotConfig {
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
+  welcomeGroupJid: string | null;
+  welcomeGroupName: string;
+  welcomeGroupInviteLink: string;
   welcomeMessage: string;
   welcomeBotLink: string;
   welcomeChannelLink: string;
