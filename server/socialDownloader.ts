@@ -107,7 +107,7 @@ function getPlatformReferer(platform?: SupportedPlatform): string | undefined {
 }
 
 const BARE_URL_EXTRACT_RE =
-  /(?:^|[\s<("'\u201C])((?:[a-z0-9-]+\.)?(?:instagram\.com|instagr\.am|ddinstagram\.com|kkinstagram\.com|uuinstagram\.com|vxinstagram\.com|tiktok\.com|vxtiktok\.com|tiktxk\.com|tnktok\.com|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|twittpr\.com|t\.co|twimg\.com|threads\.net|threads\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|reddit\.com|redd\.it|v\.redd\.it|kwai\.com|pinterest\.com|pin\.it|vimeo\.com)\/[^\s<>"{}|\\^`[\]]+)/gi;
+  /(?:^|[\s<("'\u201C])((?:[a-z0-9-]+\.)?(?:instagram\.com|instagr\.am|ddinstagram\.com|kkinstagram\.com|uuinstagram\.com|vxinstagram\.com|eeinstagram\.com|instagramez\.com|tiktok\.com|vxtiktok\.com|tiktxk\.com|tnktok\.com|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|twittpr\.com|girlcockx\.com|cunnyx\.com|xtwitter\.com|t\.co|twimg\.com|threads\.net|threads\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|reddit\.com|redd\.it|v\.redd\.it|kwai\.com|pinterest\.com|pin\.it|vimeo\.com)\/[^\s<>"{}|\\^`[\]]+)/gi;
 
 export function extractFirstSupportedUrl(text: string): string | null {
   const cleanedText = (text || '').replace(/[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '');
@@ -422,7 +422,8 @@ async function fetchJsonWithTimeout(
 
 function extractHtmlRedirectUrl(html: string, baseUrl: string): string | null {
   const patterns = [
-    /<meta[^>]+http-equiv=["']refresh["'][^>]+content=["'][^"']*url=([^"';\s>]+)/i,
+    /<meta[^>]+http-equiv=["']refresh["'][^>]+content=["'][^"']*?url=\s*['"]?([^"';\s>]+)/i,
+    /<meta[^>]+content=["'][^"']*?url=\s*['"]?([^"';\s>]+)[^>]+http-equiv=["']refresh["']/i,
     /<link[^>]+rel=["']canonical["'][^>]+href=["'](https?:\/\/[^"']+)["']/i,
     /<meta[^>]+property=["']og:url["'][^>]+content=["'](https?:\/\/[^"']+)["']/i,
     /location\.replace\(\s*["'](https?:[^"']+)["']\s*\)/i,
@@ -481,7 +482,23 @@ async function expandSocialRedirects(
       }
       if (res.ok && (current.hostname === 't.co' || current.pathname.includes('/share/'))) {
         const html = await res.text().catch(() => '');
-        const extracted = extractHtmlRedirectUrl(html, current.toString());
+        let extracted = extractHtmlRedirectUrl(html, current.toString());
+        if (!extracted && current.hostname === 't.co') {
+          const botRes = await fetch(current.toString(), {
+            method: 'GET',
+            redirect: 'manual',
+            signal,
+            keepalive: false,
+            headers: { 'User-Agent': 'Twitterbot/1.0' },
+          }).catch(() => null);
+          if (botRes && botRes.status >= 300 && botRes.status < 400) {
+            const loc = botRes.headers.get('location');
+            if (loc) extracted = new URL(loc, current.toString()).toString();
+          } else if (botRes?.ok) {
+            const botHtml = await botRes.text().catch(() => '');
+            extracted = extractHtmlRedirectUrl(botHtml, current.toString());
+          }
+        }
         if (extracted) {
           const checked = validateSocialMediaUrl(extracted);
           if (
@@ -602,6 +619,52 @@ async function downloadHlsToMp4(
 
     if (!fs.existsSync(outPath) || fs.statSync(outPath).size < 1024) {
       throw new Error('Stream de vídeo veio vazio.');
+    }
+    return { filePath: outPath, contentType: 'video/mp4' };
+  } catch (err) {
+    safeUnlink(outPath);
+    throw err;
+  }
+}
+
+async function downloadRemoteVideoTrimToMp4(
+  mediaUrl: string,
+  platform?: SupportedPlatform,
+  externalSignal?: AbortSignal
+): Promise<{ filePath: string; contentType: string }> {
+  throwIfAborted(externalSignal);
+  ensureTmpDir();
+  const safeUrl = (await assertSafePublicHttpsUrl(mediaUrl)).toString();
+  const outPath = resolveSafeTempPath(
+    TMP_DIR,
+    `trim_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.mp4`
+  );
+  const referer = getPlatformReferer(platform);
+  const headerLines = [`User-Agent: ${CHROME_UA}`];
+  if (referer) headerLines.push(`Referer: ${referer}`);
+  const ffHeaders = headerLines.join('\r\n') + '\r\n';
+
+  try {
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-headers',
+        ffHeaders,
+        '-i',
+        safeUrl,
+        '-t',
+        '10.5',
+        '-c',
+        'copy',
+        '-movflags',
+        '+faststart',
+        outPath,
+      ],
+      { timeout: 18000, signal: externalSignal }
+    );
+    if (!fs.existsSync(outPath) || fs.statSync(outPath).size < 10240) {
+      throw new Error('Recorte remoto de vídeo veio vazio.');
     }
     return { filePath: outPath, contentType: 'video/mp4' };
   } catch (err) {
@@ -778,21 +841,67 @@ async function streamMediaToFile(
       break;
     }
 
-    if (res && res.ok && res.body) {
-      const contentLength = Number(res.headers.get('content-length') || 0);
-      if (contentLength > maxBytes) {
-        throw new Error(`Arquivo muito grande para o limite configurado (máx ${maxMb} MB).`);
+    if (res && (res.status === 401 || res.status === 403) && platformReferer) {
+      await res.body?.cancel().catch(() => {});
+      const retryCtrl = new AbortController();
+      const retryTimer = setTimeout(
+        () => retryCtrl.abort(new Error('Tempo limite ao aguardar resposta do servidor de mídia.')),
+        6000
+      );
+      const onOuterAbortRetry = () => retryCtrl.abort(signal.reason);
+      signal.addEventListener('abort', onOuterAbortRetry, { once: true });
+      try {
+        res = await fetch(currentUrl, {
+          signal: retryCtrl.signal,
+          redirect: 'follow',
+          keepalive: false,
+          headers: { 'User-Agent': CHROME_UA, Accept: '*/*' },
+        });
+      } finally {
+        clearTimeout(retryTimer);
+        signal.removeEventListener('abort', onOuterAbortRetry);
       }
+    }
 
+    if (res && res.ok && res.body) {
       const contentType = (res.headers.get('content-type') || 'video/mp4').toLowerCase();
       if (contentType.includes('mpegurl') || contentType.includes('m3u8')) {
+        await res.body.cancel().catch(() => {});
         return await downloadHlsToMp4(currentUrl, platform, externalSignal);
       }
       if (contentType.startsWith('image/')) {
+        await res.body.cancel().catch(() => {});
         throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
       }
       if (contentType.includes('text/html') || contentType.includes('application/json')) {
+        await res.body.cancel().catch(() => {});
         throw new Error('O link não retornou um arquivo de vídeo direto.');
+      }
+
+      const contentLength = Number(res.headers.get('content-length') || 0);
+      const HARD_REMOTE_TRIM_CAP = 300 * 1024 * 1024;
+      if (contentLength > 14 * 1024 * 1024 && contentLength <= HARD_REMOTE_TRIM_CAP) {
+        await res.body.cancel().catch(() => {});
+        try {
+          return await downloadRemoteVideoTrimToMp4(currentUrl, platform, externalSignal);
+        } catch (trimErr) {
+          if (externalSignal?.aborted) throw trimErr;
+          if (contentLength > maxBytes) {
+            throw new Error(`Arquivo muito grande para o limite configurado (máx ${maxMb} MB).`);
+          }
+          return await curlStreamToFile(
+            currentUrl,
+            ext,
+            maxBytes,
+            { 'User-Agent': CHROME_UA, Accept: '*/*' },
+            cookieFilePath,
+            externalSignal
+          );
+        }
+      }
+      if (contentLength > maxBytes) {
+        await res.body.cancel().catch(() => {});
+        throw new Error(`Arquivo muito grande para o limite configurado (máx ${maxMb} MB).`);
       }
 
       const urlExtMatch = currentUrl.split('?')[0].match(/\.(mp4|mov|webm|mkv|avi|m4v|3gp|ts)$/i);
@@ -1034,9 +1143,11 @@ function pickBestXVariants(variants: XMediaVariant[] = []): string[] {
   const mp4s = variants
     .filter((v) => v.url && (v.content_type === 'video/mp4' || /\.mp4(?:\?|$)/i.test(v.url)))
     .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-  const preferred = mp4s.find((v) => (v.bitrate || 0) <= 10000000);
+  const hd720 = mp4s.find((v) => (v.bitrate || 0) > 0 && (v.bitrate || 0) <= 3500000);
+  const hd1080 = mp4s.find((v) => (v.bitrate || 0) <= 10000000);
   const ordered: string[] = [];
-  if (preferred?.url) ordered.push(preferred.url);
+  if (hd720?.url) ordered.push(hd720.url);
+  if (hd1080?.url && !ordered.includes(hd1080.url)) ordered.push(hd1080.url);
   for (const v of mp4s) {
     if (v.url && !ordered.includes(v.url)) ordered.push(v.url);
   }
@@ -1046,11 +1157,13 @@ function pickBestXVariants(variants: XMediaVariant[] = []): string[] {
   return ordered;
 }
 
+const X_GRAPHQL_QUERY_IDS = ['0hWvDhmW8YQ-S_ib3azIrw', 'U8lc5aomF5krJzZ9vJ9wxg'];
+
 async function resolveXGraphqlCandidates(
   tweetId: string,
   externalSignal?: AbortSignal
 ): Promise<ResolvedMediaCandidate[]> {
-  const token = await getXGuestToken(externalSignal);
+  let token = await getXGuestToken(externalSignal);
   if (!token) return [];
 
   const vars = encodeURIComponent(
@@ -1094,43 +1207,97 @@ async function resolveXGraphqlCandidates(
     tweet?: XTweetObj;
     legacy?: {
       full_text?: string;
+      entities?: { media?: XLegacyMedia[] };
       extended_entities?: { media?: XLegacyMedia[] };
+      retweeted_status_result?: { result?: XTweetObj };
+    };
+    card?: {
+      legacy?: {
+        binding_values?: Array<{ key?: string; value?: { string_value?: string } }>;
+      };
     };
     quoted_status_result?: { result?: XTweetObj };
   };
 
   type XGqlResponse = { data?: { tweetResult?: { result?: XTweetObj } } };
-  let data: XGqlResponse | null = null;
-  try {
-    data = (await fetchJsonWithTimeout(
-      `https://api.x.com/graphql/0hWvDhmW8YQ-S_ib3azIrw/TweetResultByRestId?variables=${vars}&features=${feats}`,
+
+  const queryGql = async (queryId: string, guestTok: string) =>
+    (await fetchJsonWithTimeout(
+      `https://api.x.com/graphql/${queryId}/TweetResultByRestId?variables=${vars}&features=${feats}`,
       {
         headers: {
           Authorization: X_WEB_BEARER,
-          'x-guest-token': token,
+          'x-guest-token': guestTok,
+          'x-twitter-active-user': 'yes',
+          'x-twitter-client-language': 'en',
           'User-Agent': CHROME_UA,
         },
       },
       externalSignal,
-      7000
+      6500
     )) as XGqlResponse;
-  } catch (err) {
-    if (externalSignal?.aborted) throw err;
-    if (/HTTP 403|HTTP 429/.test((err as Error)?.message || '')) {
-      cachedXGuestToken = null;
+
+  let data: XGqlResponse | null = null;
+  let refreshedGuest = false;
+  for (const queryId of X_GRAPHQL_QUERY_IDS) {
+    try {
+      data = await queryGql(queryId, token);
+      if (data?.data?.tweetResult?.result) break;
+    } catch (err) {
+      if (externalSignal?.aborted) throw err;
+      if (/HTTP 401|HTTP 403|HTTP 429/.test((err as Error)?.message || '')) {
+        cachedXGuestToken = null;
+        if (!refreshedGuest) {
+          refreshedGuest = true;
+          const fresh = await getXGuestToken(externalSignal, true);
+          if (fresh) {
+            token = fresh;
+            try {
+              data = await queryGql(queryId, token);
+              if (data?.data?.tweetResult?.result) break;
+            } catch (retryErr) {
+              if (externalSignal?.aborted) throw retryErr;
+            }
+          }
+        }
+      }
     }
-    return [];
   }
 
   const root = data?.data?.tweetResult?.result;
   const tweetNode = root?.tweet || root;
-  const quoteNode = tweetNode?.quoted_status_result?.result?.tweet || tweetNode?.quoted_status_result?.result;
+  const retweetNode =
+    tweetNode?.legacy?.retweeted_status_result?.result?.tweet ||
+    tweetNode?.legacy?.retweeted_status_result?.result;
+  const quoteNode =
+    tweetNode?.quoted_status_result?.result?.tweet || tweetNode?.quoted_status_result?.result;
   const title = tweetNode?.legacy?.full_text?.slice(0, 60);
+
+  const cardMedia: XLegacyMedia[] = [];
+  for (const bv of tweetNode?.card?.legacy?.binding_values || []) {
+    if (bv.key === 'unified_card' && bv.value?.string_value) {
+      try {
+        const parsedCard = JSON.parse(bv.value.string_value) as {
+          media_entities?: Record<string, XLegacyMedia>;
+        };
+        for (const entity of Object.values(parsedCard.media_entities || {})) {
+          cardMedia.push(entity);
+        }
+      } catch {
+        // Ignore malformed unified_card JSON
+      }
+    }
+  }
 
   const out: ResolvedMediaCandidate[] = [];
   const allMedia = [
     ...(tweetNode?.legacy?.extended_entities?.media || []),
+    ...(tweetNode?.legacy?.entities?.media || []),
+    ...(retweetNode?.legacy?.extended_entities?.media || []),
+    ...(retweetNode?.legacy?.entities?.media || []),
     ...(quoteNode?.legacy?.extended_entities?.media || []),
+    ...(quoteNode?.legacy?.entities?.media || []),
+    ...cardMedia,
   ];
 
   for (const m of allMedia) {
@@ -1154,6 +1321,182 @@ async function resolveXGraphqlCandidates(
   return out;
 }
 
+function decodeSnapCdnJwtUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl);
+    const token = u.searchParams.get('token');
+    if (!token) return null;
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+      url?: string;
+    };
+    return payload.url && /^https:\/\//i.test(payload.url) ? payload.url : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveViaSaveTwitterNet(
+  canonicalUrl: URL,
+  externalSignal?: AbortSignal
+): Promise<ResolvedMediaCandidate[]> {
+  throwIfAborted(externalSignal);
+  try {
+    const { status, text } = await postFormWithTimeout(
+      'https://savetwitter.net/api/ajaxSearch',
+      { q: canonicalUrl.toString(), lang: 'en' },
+      {
+        Origin: 'https://savetwitter.net',
+        Referer: 'https://savetwitter.net/',
+      },
+      6500,
+      externalSignal
+    );
+    if (status < 200 || status >= 400 || !text) return [];
+    const json = safeParseJsonText(text) as { status?: string; data?: string };
+    const html = json?.data || '';
+    if (!html) return [];
+
+    const scoredDirect: Array<{ url: string; score: number }> = [];
+    const scoredProxy: Array<{ url: string; score: number }> = [];
+    const seen = new Set<string>();
+
+    for (const m of html.matchAll(/<a[^>]+href=["'](https:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+      const href = decodeHtmlAndJsonUrl(m[1] || '');
+      const label = (m[2] || '').replace(/<[^>]+>/g, ' ').trim();
+      if (!href || isBlockedAdOrWrapperUrl(href)) continue;
+      if (/Convert to MP3|Download Photo|Download Image|Audio/i.test(label)) continue;
+
+      const decodedInner = decodeSnapCdnJwtUrl(href);
+      if (decodedInner) {
+        if (isImageExtensionUrl(decodedInner) || /pbs\.twimg\.com/i.test(decodedInner)) continue;
+        try {
+          await assertSafePublicHttpsUrl(decodedInner);
+          await assertSafePublicHttpsUrl(href);
+        } catch {
+          continue;
+        }
+        const resM = label.match(/\((\d+)p\)/i);
+        const resNum = resM ? Number(resM[1]) : 0;
+        const score =
+          resNum > 0 && resNum <= 720
+            ? 2000 + resNum
+            : resNum > 720
+              ? 1500 - resNum
+              : /MP4|HD/i.test(label)
+                ? 500
+                : 100;
+        if (!seen.has(decodedInner)) {
+          seen.add(decodedInner);
+          scoredDirect.push({ url: decodedInner, score });
+        }
+        if (!seen.has(href)) {
+          seen.add(href);
+          scoredProxy.push({ url: href, score });
+        }
+        continue;
+      }
+
+      if (/video\.twimg\.com/i.test(href) && !isImageExtensionUrl(href)) {
+        try {
+          await assertSafePublicHttpsUrl(href);
+          if (!seen.has(href)) {
+            seen.add(href);
+            scoredDirect.push({ url: href, score: 800 });
+          }
+        } catch {
+          // Ignore unsafe link
+        }
+      }
+    }
+
+    scoredDirect.sort((a, b) => b.score - a.score);
+    scoredProxy.sort((a, b) => b.score - a.score);
+    return [...scoredDirect, ...scoredProxy].map((entry) => ({
+      mediaUrl: entry.url,
+      isVideo: !isXLoopingGifUrl(entry.url),
+    }));
+  } catch (err) {
+    if (externalSignal?.aborted) throw err;
+    return [];
+  }
+}
+
+async function resolveViaTwitsave(
+  canonicalUrl: URL,
+  externalSignal?: AbortSignal
+): Promise<ResolvedMediaCandidate[]> {
+  throwIfAborted(externalSignal);
+  try {
+    const endpoint = `https://twitsave.com/info?url=${encodeURIComponent(canonicalUrl.toString())}`;
+    const { status, text: html } = await fetchTextWithTimeout(
+      endpoint,
+      { Accept: 'text/html,application/xhtml+xml,*/*', Referer: 'https://twitsave.com/' },
+      6500,
+      undefined,
+      externalSignal
+    );
+    if (status < 200 || status >= 400 || !html) return [];
+
+    const scoredDirect: Array<{ url: string; score: number }> = [];
+    const scoredProxy: Array<{ url: string; score: number }> = [];
+    const seen = new Set<string>();
+
+    for (const m of html.matchAll(/<a[^>]+href=["'](https:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+      const href = decodeHtmlAndJsonUrl(m[1] || '');
+      const label = (m[2] || '').replace(/<[^>]+>/g, ' ').trim();
+      if (!href || isBlockedAdOrWrapperUrl(href)) continue;
+
+      if (href.startsWith('https://twitsave.com/download?')) {
+        try {
+          const parsed = new URL(href);
+          const encodedFile = parsed.searchParams.get('file');
+          if (!encodedFile) continue;
+          const decoded = Buffer.from(encodedFile, 'base64').toString('utf8');
+          if (!decoded.startsWith('https://') || isImageExtensionUrl(decoded) || /pbs\.twimg\.com/i.test(decoded)) {
+            continue;
+          }
+          await assertSafePublicHttpsUrl(decoded);
+          const dimM = label.match(/(\d{3,4})x(\d{3,4})/i);
+          const maxDim = dimM ? Math.max(Number(dimM[1]), Number(dimM[2])) : 0;
+          const score = maxDim > 0 && maxDim <= 1280 ? 2000 + maxDim : maxDim > 1280 ? 1500 - maxDim : 400;
+          if (!seen.has(decoded)) {
+            seen.add(decoded);
+            scoredDirect.push({ url: decoded, score });
+          }
+          if (!seen.has(href)) {
+            seen.add(href);
+            scoredProxy.push({ url: href, score });
+          }
+        } catch {
+          // Ignore invalid twitsave payload
+        }
+      } else if (/video\.twimg\.com/i.test(href) && !isImageExtensionUrl(href)) {
+        try {
+          await assertSafePublicHttpsUrl(href);
+          if (!seen.has(href)) {
+            seen.add(href);
+            scoredDirect.push({ url: href, score: 800 });
+          }
+        } catch {
+          // Ignore unsafe link
+        }
+      }
+    }
+
+    scoredDirect.sort((a, b) => b.score - a.score);
+    scoredProxy.sort((a, b) => b.score - a.score);
+    return [...scoredDirect, ...scoredProxy].map((entry) => ({
+      mediaUrl: entry.url,
+      isVideo: !isXLoopingGifUrl(entry.url),
+    }));
+  } catch (err) {
+    if (externalSignal?.aborted) throw err;
+    return [];
+  }
+}
+
 async function resolveAndDownloadX(
   targetUrl: URL,
   maxBytes: number,
@@ -1164,20 +1507,29 @@ async function resolveAndDownloadX(
   const statusMatch = targetUrl.pathname.match(/(?:^|\/)(?:status|statuses)\/(\d+)/i);
   const tweetId = statusMatch?.[1];
   const userMatch = targetUrl.pathname.match(/^\/([^/]+)\/(?:status|statuses)\/\d+/i);
-  const userSeg = userMatch?.[1] && userMatch[1] !== 'i' ? userMatch[1] : 'i';
+  const rawUser = userMatch?.[1];
+  const userSeg = rawUser && rawUser !== 'i' && rawUser !== 'web' ? rawUser : 'i';
   const canonicalPath = tweetId
     ? `${userSeg}/status/${tweetId}`
     : targetUrl.pathname.replace(/^\/+/, '');
   const canonicalUrl = new URL(`https://x.com/${canonicalPath}`);
+  const computedSynTok = tweetId
+    ? ((Number(tweetId) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '') || '4'
+    : '4';
 
   const resolvers: Array<Promise<ResolvedMediaCandidate[]>> = [
     // 1. FxTwitter API
     (async () => {
       const fxData = (await fetchJsonWithTimeout(
         `https://api.fxtwitter.com/${canonicalPath}`,
-        undefined,
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; NeitanStudioBot/1.0)',
+            Accept: 'application/json',
+          },
+        },
         externalSignal,
-        7500
+        6500
       )) as {
         tweet?: {
           text?: string;
@@ -1194,11 +1546,18 @@ async function resolveAndDownloadX(
               all?: Array<{ type?: string; url?: string; variants?: XMediaVariant[] }>;
             };
           };
+          retweet?: {
+            media?: {
+              videos?: Array<{ url?: string; variants?: XMediaVariant[] }>;
+              photos?: Array<{ url?: string }>;
+              all?: Array<{ type?: string; url?: string; variants?: XMediaVariant[] }>;
+            };
+          };
         };
       };
       const out: ResolvedMediaCandidate[] = [];
       const title = fxData.tweet?.text?.slice(0, 60);
-      const sources = [fxData.tweet?.media, fxData.tweet?.quote?.media];
+      const sources = [fxData.tweet?.media, fxData.tweet?.retweet?.media, fxData.tweet?.quote?.media];
       for (const src of sources) {
         if (!src) continue;
         for (const v of src.videos || []) {
@@ -1232,13 +1591,18 @@ async function resolveAndDownloadX(
       return out;
     })().catch(() => []),
 
-    // 2. VxTwitter API
+    // 2. VxTwitter API (Discordbot/2.0 bypasses Cloudflare challenge)
     (async () => {
       const data = (await fetchJsonWithTimeout(
         `https://api.vxtwitter.com/${canonicalPath}`,
-        undefined,
+        {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+            Accept: 'application/json',
+          },
+        },
         externalSignal,
-        7500
+        6500
       )) as {
         media_extended?: Array<{ type?: string; url?: string }>;
         mediaURLs?: string[];
@@ -1247,10 +1611,18 @@ async function resolveAndDownloadX(
           media_extended?: Array<{ type?: string; url?: string }>;
           mediaURLs?: string[];
         };
+        retweet?: {
+          media_extended?: Array<{ type?: string; url?: string }>;
+          mediaURLs?: string[];
+        };
       };
       const out: ResolvedMediaCandidate[] = [];
       const title = data.text?.slice(0, 60);
-      const extList = [...(data.media_extended || []), ...(data.qrt?.media_extended || [])];
+      const extList = [
+        ...(data.media_extended || []),
+        ...(data.retweet?.media_extended || []),
+        ...(data.qrt?.media_extended || []),
+      ];
       for (const m of extList) {
         if (m.url && m.type === 'video') {
           out.push({ mediaUrl: m.url, isVideo: !isXLoopingGifUrl(m.url), title });
@@ -1258,7 +1630,11 @@ async function resolveAndDownloadX(
           out.push({ mediaUrl: m.url, isVideo: false, title });
         }
       }
-      for (const u of [...(data.mediaURLs || []), ...(data.qrt?.mediaURLs || [])]) {
+      for (const u of [
+        ...(data.mediaURLs || []),
+        ...(data.retweet?.mediaURLs || []),
+        ...(data.qrt?.mediaURLs || []),
+      ]) {
         if (u && !isImageExtensionUrl(u)) {
           out.push({ mediaUrl: u, isVideo: !isXLoopingGifUrl(u), title });
         }
@@ -1271,17 +1647,31 @@ async function resolveAndDownloadX(
       return out;
     })().catch(() => []),
 
-    // 3. FxTwitter HTML OG fallback (handles posts where JSON API is picky or external mirror links)
+    // 3. FixupX & VxTwitter HTML OG fallbacks (TelegramBot on FixupX, Discordbot on VxTwitter)
     (async () => {
       const { text: html } = await fetchTextWithTimeout(
-        `https://fxtwitter.com/${canonicalPath}`,
-        { 'User-Agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' },
-        6000,
+        `https://fixupx.com/${canonicalPath}`,
+        { 'User-Agent': 'TelegramBot (like TwitterBot)' },
+        5500,
         undefined,
         externalSignal
       );
-      return extractGenericMediaFromHtml(html, `https://fxtwitter.com/${canonicalPath}`);
+      return extractGenericMediaFromHtml(html, `https://fixupx.com/${canonicalPath}`);
     })().catch(() => []),
+    (async () => {
+      const { text: html } = await fetchTextWithTimeout(
+        `https://vxtwitter.com/${canonicalPath}`,
+        { 'User-Agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' },
+        5500,
+        undefined,
+        externalSignal
+      );
+      return extractGenericMediaFromHtml(html, `https://vxtwitter.com/${canonicalPath}`);
+    })().catch(() => []),
+
+    // 4. Dedicated X downloaders (SaveTwitter & Twitsave handle age/NSFW & CF edge posts cleanly)
+    resolveViaSaveTwitterNet(canonicalUrl, externalSignal).catch(() => []),
+    resolveViaTwitsave(canonicalUrl, externalSignal).catch(() => []),
   ];
 
   if (process.env.COBALT_API_URL?.trim()) {
@@ -1293,15 +1683,18 @@ async function resolveAndDownloadX(
   }
 
   if (tweetId) {
-    // 4. Twitter Syndication API (try token=4 & token=a)
-    for (const tok of ['4', 'a']) {
+    // 5. Twitter Syndication API (real computed widget token + legacy fallback)
+    for (const synUrl of [
+      `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=${computedSynTok}&lang=en`,
+      `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=4&lang=en`,
+    ]) {
       resolvers.push(
         (async () => {
           const syn = (await fetchJsonWithTimeout(
-            `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&token=${tok}`,
+            synUrl,
             undefined,
             externalSignal,
-            7500
+            6500
           )) as {
             text?: string;
             mediaDetails?: Array<{
@@ -1309,6 +1702,13 @@ async function resolveAndDownloadX(
               media_url_https?: string;
               video_info?: { variants?: XMediaVariant[] };
             }>;
+            parent?: {
+              mediaDetails?: Array<{
+                type?: string;
+                media_url_https?: string;
+                video_info?: { variants?: XMediaVariant[] };
+              }>;
+            };
             quoted_tweet?: {
               mediaDetails?: Array<{
                 type?: string;
@@ -1321,6 +1721,7 @@ async function resolveAndDownloadX(
           const title = syn.text?.slice(0, 60);
           const detailsList = [
             ...(syn.mediaDetails || []),
+            ...(syn.parent?.mediaDetails || []),
             ...(syn.quoted_tweet?.mediaDetails || []),
           ];
           for (const d of detailsList) {
@@ -1346,7 +1747,7 @@ async function resolveAndDownloadX(
       );
     }
 
-    // 5. X Official Guest Token GraphQL
+    // 6. X Official Guest Token GraphQL
     resolvers.push(resolveXGraphqlCandidates(tweetId, externalSignal).catch(() => []));
   }
 
@@ -1955,6 +2356,27 @@ async function resolveViaYtDlp(
   return null;
 }
 
+function extractMetaAttr(tag: string, attrName: string): string | null {
+  const m = tag.match(new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return (m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim() || null;
+}
+
+function unwrapMediaRedirectProxy(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      (parsed.hostname.endsWith('fxtwitter.com') || parsed.hostname.endsWith('fixupx.com')) &&
+      parsed.pathname === '/2/go'
+    ) {
+      const inner = parsed.searchParams.get('url');
+      if (inner && /^https?:\/\//i.test(inner)) return inner;
+    }
+  } catch {
+    // Ignore malformed URL
+  }
+  return null;
+}
+
 function extractGenericMediaFromHtml(html: string, baseUrl: string): ResolvedMediaCandidate[] {
   const out: ResolvedMediaCandidate[] = [];
   const seen = new Set<string>();
@@ -1968,34 +2390,48 @@ function extractGenericMediaFromHtml(html: string, baseUrl: string): ResolvedMed
     } catch {
       return;
     }
+    const unwrapped = unwrapMediaRedirectProxy(abs);
+    if (unwrapped && !seen.has(unwrapped) && (!isVideo || !isImageExtensionUrl(unwrapped))) {
+      seen.add(unwrapped);
+      out.push({ mediaUrl: unwrapped, isVideo });
+    }
     if (seen.has(abs)) return;
     seen.add(abs);
     out.push({ mediaUrl: abs, isVideo });
   };
 
-  const vidRes = [
-    /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+property=["']og:video:url["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+name=["']twitter:player:stream["'][^>]+content=["']([^"']+)["']/gi,
+  const vidMetaTags: string[] = [];
+  const imgMetaTags: string[] = [];
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    const key = (extractMetaAttr(tag, 'property') || extractMetaAttr(tag, 'name') || '').toLowerCase();
+    const content = extractMetaAttr(tag, 'content');
+    if (!key || !content) continue;
+    if (
+      key === 'og:video:secure_url' ||
+      key === 'og:video:url' ||
+      key === 'og:video' ||
+      key === 'twitter:player:stream'
+    ) {
+      vidMetaTags.push(content);
+    } else if (key === 'og:image:secure_url' || key === 'og:image' || key === 'twitter:image') {
+      imgMetaTags.push(content);
+    }
+  }
+
+  for (const val of vidMetaTags) {
+    if (!isImageExtensionUrl(val)) add(val, true);
+  }
+  for (const re of [
     /<video[^>]+src=["']([^"']+)["']/gi,
     /<source[^>]+src=["']([^"']+\.(?:mp4|webm|mov|m3u8)[^"']*)["']/gi,
-  ];
-  for (const re of vidRes) {
+  ]) {
     for (const m of html.matchAll(re)) {
       if (m[1] && !isImageExtensionUrl(m[1])) add(m[1], true);
     }
   }
-
-  const imgRes = [
-    /<meta[^>]+property=["']og:image:secure_url["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/gi,
-  ];
-  for (const re of imgRes) {
-    for (const m of html.matchAll(re)) {
-      add(m[1], false);
-    }
+  for (const val of imgMetaTags) {
+    add(val, false);
   }
   return out;
 }
@@ -2148,16 +2584,38 @@ function extractInstagramMediaFromHtml(
     }
   }
 
+  for (const metaMatch of decodedDoc.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = metaMatch[0];
+    const key = (extractMetaAttr(tag, 'property') || extractMetaAttr(tag, 'name') || '').toLowerCase();
+    const content = extractMetaAttr(tag, 'content');
+    if (!key || !content) continue;
+    if (
+      key === 'og:video:secure_url' ||
+      key === 'og:video:url' ||
+      key === 'og:video' ||
+      key === 'twitter:player:stream'
+    ) {
+      const decoded = decodeHtmlAndJsonUrl(content);
+      if (!decoded || decoded.startsWith('data:')) continue;
+      try {
+        const abs = decoded.startsWith('http') ? decoded : new URL(decoded, baseUrl).toString();
+        if (!isImageExtensionUrl(abs)) {
+          addCandidate({ mediaUrl: abs, fallbackAudioUrl: dashAudio, isVideo: true });
+        }
+      } catch {
+        // Ignore invalid URL match
+      }
+    }
+  }
+
   const videoPatterns = [
     /"playable_url_quality_hd":"(https:[^"]+)"/g,
     /"video_url":"(https:[^"]+)"/g,
     /"playable_url":"(https:[^"]+)"/g,
     /"video_versions":\[\{[^}]*"url":"(https:[^"]+)"/g,
     /"contentUrl":"(https:[^"]+\.mp4[^"]*)"/g,
-    /<meta[^>]+property=["']og:video:secure_url["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+property=["']og:video["'][^>]+content=["']([^"']+)["']/gi,
-    /<meta[^>]+name=["']twitter:player:stream["'][^>]+content=["']([^"']+)["']/gi,
     /<video[^>]+src=["']([^"']+)["']/gi,
+    /<source[^>]+src=["']([^"']+)["']/gi,
   ];
 
   for (const re of videoPatterns) {
@@ -2184,12 +2642,19 @@ function extractInstagramMediaFromHtml(
     const imgPatterns = [
       /class=["']EmbeddedMediaImage["'][^>]+src=["'](https:[^"']+)["']/gi,
       /"display_url":"(https:[^"]+)"/gi,
-      /<meta[^>]+property=["']og:image["'][^>]+content=["'](https:[^"']+)["']/gi,
     ];
     for (const re of imgPatterns) {
       for (const match of decodedDoc.matchAll(re)) {
         if (!match[1]) continue;
         addCandidate({ mediaUrl: decodeHtmlAndJsonUrl(match[1]), isVideo: false });
+      }
+    }
+    for (const metaMatch of decodedDoc.matchAll(/<meta\b[^>]*>/gi)) {
+      const tag = metaMatch[0];
+      const key = (extractMetaAttr(tag, 'property') || extractMetaAttr(tag, 'name') || '').toLowerCase();
+      const content = extractMetaAttr(tag, 'content');
+      if ((key === 'og:image:secure_url' || key === 'og:image' || key === 'twitter:image') && content) {
+        addCandidate({ mediaUrl: decodeHtmlAndJsonUrl(content), isVideo: false });
       }
     }
   }
@@ -2360,9 +2825,10 @@ async function resolveAndDownloadInstagramFast(
       inspectIgHtml(html, status);
       return extractInstagramMediaFromHtml(html, false);
     })().catch(() => []),
-    resolveViaInstagramMirror('www.kkinstagram.com', kindPath, shortcode, true, externalSignal).catch(() => []),
-    resolveViaInstagramMirror('www.ddinstagram.com', kindPath, shortcode, true, externalSignal).catch(() => []),
+    resolveViaInstagramMirror('www.eeinstagram.com', kindPath, shortcode, true, externalSignal).catch(() => []),
+    resolveViaInstagramMirror('www.vxinstagram.com', kindPath, shortcode, true, externalSignal).catch(() => []),
     resolveViaInstagramMirror('www.uuinstagram.com', kindPath, shortcode, true, externalSignal).catch(() => []),
+    resolveViaInstagramMirror('www.kkinstagram.com', kindPath, shortcode, true, externalSignal).catch(() => []),
   ];
 
   const res = await raceResolversAndDownload(

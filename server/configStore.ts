@@ -69,6 +69,8 @@ export interface BotConfig {
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
   welcomeMessage: string;
+  welcomeBotLink: string;
+  welcomeChannelLink: string;
   commands: CommandConfig;
   optimization: OptimizationConfig;
   groups: GroupConfig[];
@@ -80,6 +82,16 @@ export interface BotConfig {
 }
 
 export type PublicBotConfig = Omit<BotConfig, 'adminPasscodeHash'>;
+
+export const DEFAULT_WELCOME_MESSAGE = [
+  '{saudacao}! 🎉',
+  '',
+  '🤖 *Conheça o {bot_name}:* nosso bot para fazer figurinhas animadas *com áudio* direto de vídeos ou links!',
+  '🔗 Acesse o bot aqui: {bot_link}',
+  '',
+  '📢 *Canal de Figurinhas:* entre para acompanhar e receber todas as figurinhas novas!',
+  '🔗 Entre no canal: {canal_link}',
+].join('\n');
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
@@ -104,7 +116,9 @@ export const DEFAULT_CONFIG: BotConfig = {
   clearPrivateChatsOnMessage: false,
   autoRegisterGroups: false,
   welcomeEnabled: false,
-  welcomeMessage: '',
+  welcomeMessage: DEFAULT_WELCOME_MESSAGE,
+  welcomeBotLink: '',
+  welcomeChannelLink: '',
   commands: {
     audioSticker: ['som', 'a', 'audio'],
     sticker: ['fig', 'f', 's', 'video'],
@@ -162,7 +176,7 @@ function sanitizeGroups(rawGroups: unknown): GroupConfig[] {
       jid: g.jid,
       name: typeof g.name === 'string' && g.name.trim() ? g.name.trim() : g.jid.replace('@g.us', ''),
       enabled: Boolean(g.enabled ?? true),
-      welcomeEnabled: false,
+      welcomeEnabled: typeof g.welcomeEnabled === 'boolean' ? g.welcomeEnabled : Boolean(g.enabled ?? true),
       totalStickers: Math.max(0, Number(g.totalStickers) || 0),
       lastActiveAt: typeof g.lastActiveAt === 'string' ? g.lastActiveAt : new Date().toISOString(),
     }));
@@ -256,8 +270,15 @@ export class ConfigStore {
         typeof parsed.channelBroadcastEnabled === 'boolean' ? parsed.channelBroadcastEnabled : true,
       clearPrivateChatsOnMessage: Boolean(parsed.clearPrivateChatsOnMessage ?? false),
       autoRegisterGroups: parsed.autoRegisterGroups ?? DEFAULT_CONFIG.autoRegisterGroups,
-      welcomeEnabled: false,
-      welcomeMessage: '',
+      welcomeEnabled: typeof parsed.welcomeEnabled === 'boolean' ? parsed.welcomeEnabled : false,
+      welcomeMessage:
+        typeof parsed.welcomeMessage === 'string' && parsed.welcomeMessage.trim()
+          ? parsed.welcomeMessage.trim().slice(0, 1500)
+          : DEFAULT_WELCOME_MESSAGE,
+      welcomeBotLink:
+        typeof parsed.welcomeBotLink === 'string' ? parsed.welcomeBotLink.trim().slice(0, 500) : '',
+      welcomeChannelLink:
+        typeof parsed.welcomeChannelLink === 'string' ? parsed.welcomeChannelLink.trim().slice(0, 500) : '',
       commands: {
         audioSticker: parsed.commands?.audioSticker?.length
           ? parsed.commands.audioSticker
@@ -446,8 +467,22 @@ export class ConfigStore {
           ? patch.clearPrivateChatsOnMessage
           : this.config.clearPrivateChatsOnMessage,
       autoRegisterGroups: patch.autoRegisterGroups ?? this.config.autoRegisterGroups,
-      welcomeEnabled: false,
-      welcomeMessage: '',
+      welcomeEnabled:
+        typeof patch.welcomeEnabled === 'boolean' ? patch.welcomeEnabled : this.config.welcomeEnabled,
+      welcomeMessage:
+        typeof patch.welcomeMessage === 'string'
+          ? patch.welcomeMessage.trim()
+            ? patch.welcomeMessage.trim().slice(0, 1500)
+            : DEFAULT_WELCOME_MESSAGE
+          : this.config.welcomeMessage || DEFAULT_WELCOME_MESSAGE,
+      welcomeBotLink:
+        typeof patch.welcomeBotLink === 'string'
+          ? patch.welcomeBotLink.trim().slice(0, 500)
+          : this.config.welcomeBotLink,
+      welcomeChannelLink:
+        typeof patch.welcomeChannelLink === 'string'
+          ? patch.welcomeChannelLink.trim().slice(0, 500)
+          : this.config.welcomeChannelLink,
       commands: {
         audioSticker: patch.commands?.audioSticker?.length
           ? patch.commands.audioSticker
@@ -526,7 +561,7 @@ export class ConfigStore {
       existing.lastActiveAt = now;
       if (partial) {
         if (typeof partial.enabled === 'boolean') existing.enabled = partial.enabled;
-        existing.welcomeEnabled = false;
+        if (typeof partial.welcomeEnabled === 'boolean') existing.welcomeEnabled = partial.welcomeEnabled;
         if (typeof partial.name === 'string' && partial.name.trim()) existing.name = partial.name.trim();
       }
       this.config.customized = true;
@@ -538,7 +573,7 @@ export class ConfigStore {
       jid,
       name: name || jid.replace('@g.us', ''),
       enabled: partial?.enabled ?? this.config.autoRegisterGroups,
-      welcomeEnabled: false,
+      welcomeEnabled: partial?.welcomeEnabled ?? Boolean(partial?.enabled ?? this.config.autoRegisterGroups),
       totalStickers: 0,
       lastActiveAt: now,
     };
@@ -553,7 +588,7 @@ export class ConfigStore {
     const previousJid = this.config.targetGroupJid;
     const group = this.upsertGroup(jid, cleanName, {
       enabled: true,
-      welcomeEnabled: false,
+      welcomeEnabled: true,
     });
     this.config.targetGroupJid = jid;
     this.config.targetGroupName = group.name;

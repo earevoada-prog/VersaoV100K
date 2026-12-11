@@ -428,7 +428,36 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         body.targetChannelInviteLink = '';
       }
     }
+    for (const field of ['welcomeBotLink', 'welcomeChannelLink'] as const) {
+      if (typeof body[field] === 'string') {
+        const raw = body[field].trim();
+        if (raw) {
+          const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+          let parsed: URL;
+          try {
+            parsed = new URL(normalized);
+          } catch {
+            res.status(400).json({
+              error:
+                field === 'welcomeBotLink'
+                  ? 'Link do bot de figurinhas inválido.'
+                  : 'Link do canal de figurinhas inválido.',
+            });
+            return;
+          }
+          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+            res.status(400).json({ error: 'Apenas links HTTP/HTTPS são permitidos.' });
+            return;
+          }
+          parsed.protocol = 'https:';
+          body[field] = parsed.toString();
+        } else {
+          body[field] = '';
+        }
+      }
+    }
     const prevMaint = configStore.get().maintenanceMode;
+    const prevWelcome = configStore.get().welcomeEnabled;
     configStore.update(body);
     if (typeof body.maintenanceMode === 'boolean' && body.maintenanceMode !== prevMaint) {
       whatsappBot.addLog(
@@ -436,6 +465,14 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         body.maintenanceMode
           ? 'Modo atualização ativado: novos pedidos pausados até o fim da fila.'
           : 'Modo atualização desativado: novos pedidos liberados no site e no canal.'
+      );
+    }
+    if (typeof body.welcomeEnabled === 'boolean' && body.welcomeEnabled !== prevWelcome) {
+      whatsappBot.addLog(
+        body.welcomeEnabled ? 'success' : 'info',
+        body.welcomeEnabled
+          ? 'Boas-vindas automáticas do grupo ativadas.'
+          : 'Boas-vindas automáticas do grupo desativadas.'
       );
     }
     whatsappBot.emit('update', whatsappBot.getSnapshot());

@@ -6,12 +6,17 @@ import {
   Lock,
   Megaphone,
   MessageSquareOff,
+  Pencil,
+  Power,
   RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Trash2,
   Unlink,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   clearTargetChannel,
@@ -36,6 +41,68 @@ interface GroupsWelcomeTabProps {
   onStateUpdate: (next: DashboardState) => void;
 }
 
+const DEFAULT_WELCOME_TEMPLATE = [
+  '{saudacao}! 🎉',
+  '',
+  '🤖 *Conheça o {bot_name}:* nosso bot para fazer figurinhas animadas *com áudio* direto de vídeos ou links!',
+  '🔗 Acesse o bot aqui: {bot_link}',
+  '',
+  '📢 *Canal de Figurinhas:* entre para acompanhar e receber todas as figurinhas novas!',
+  '🔗 Entre no canal: {canal_link}',
+].join('\n');
+
+function buildClientWelcomePreview(params: {
+  template: string;
+  botName: string;
+  groupName: string;
+  botLink: string;
+  channelLink: string;
+  sampleCount: 1 | 5;
+}): string {
+  const mentionsText =
+    params.sampleCount === 1
+      ? '@5511999990001'
+      : '@5511999990001, @5511999990002, @5511999990003, @5511999990004 e @5511999990005';
+  const greetingPhrase =
+    params.sampleCount === 1
+      ? `Seja bem-vindo(a), ${mentionsText}`
+      : `Sejam bem-vindos(as), ${mentionsText}`;
+  const rawTemplate = params.template.trim() || DEFAULT_WELCOME_TEMPLATE;
+  const hasExplicitMentionToken = /\{(?:saudacao|mencoes)\}/i.test(rawTemplate);
+  const cleanBotLink = params.botLink.trim();
+  const cleanChannelLink = params.channelLink.trim();
+
+  let rendered = rawTemplate
+    .replace(/\{grupo\}/gi, params.groupName || 'Grupo de Figurinhas')
+    .replace(/\{bot_name\}/gi, params.botName || 'Neitan');
+
+  if (cleanBotLink) {
+    rendered = rendered.replace(/\{bot_link\}/gi, cleanBotLink);
+  } else {
+    rendered = rendered
+      .replace(/^[^\n]*:\s*\{bot_link\}\s*$/gim, '')
+      .replace(/\{bot_link\}/gi, '(link em breve)');
+  }
+
+  if (cleanChannelLink) {
+    rendered = rendered.replace(/\{canal_link\}/gi, cleanChannelLink);
+  } else {
+    rendered = rendered
+      .replace(/^[^\n]*:\s*\{canal_link\}\s*$/gim, '')
+      .replace(/\{canal_link\}/gi, '(link em breve)');
+  }
+
+  rendered = rendered
+    .replace(/\{saudacao\}/gi, greetingPhrase)
+    .replace(/\{mencoes\}/gi, mentionsText);
+
+  if (!hasExplicitMentionToken) {
+    rendered = `${greetingPhrase}!\n\n${rendered}`;
+  }
+
+  return rendered.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function GroupsWelcomeTab({
   adminToken,
   data,
@@ -45,6 +112,16 @@ export function GroupsWelcomeTab({
   const [siteTitle, setSiteTitle] = useState(config.siteTitle || '');
   const [siteDescription, setSiteDescription] = useState(config.siteDescription || '');
   const [savingSite, setSavingSite] = useState(false);
+
+  const [welcomeEditing, setWelcomeEditing] = useState(false);
+  const [togglingWelcome, setTogglingWelcome] = useState(false);
+  const [savingWelcome, setSavingWelcome] = useState(false);
+  const [welcomeBotLinkInput, setWelcomeBotLinkInput] = useState(config.welcomeBotLink || '');
+  const [welcomeChannelLinkInput, setWelcomeChannelLinkInput] = useState(config.welcomeChannelLink || '');
+  const [welcomeMessageInput, setWelcomeMessageInput] = useState(
+    config.welcomeMessage || DEFAULT_WELCOME_TEMPLATE
+  );
+  const [welcomePreviewMode, setWelcomePreviewMode] = useState<1 | 5>(5);
 
   const [inviteLink, setInviteLink] = useState(config.targetGroupInviteLink || '');
   const [publicInviteInput, setPublicInviteInput] = useState(config.targetGroupInviteLink || '');
@@ -98,10 +175,71 @@ export function GroupsWelcomeTab({
     setSiteDescription(config.siteDescription || '');
   }, [config.siteTitle, config.siteDescription]);
 
+  useEffect(() => {
+    if (welcomeEditing) return;
+    setWelcomeBotLinkInput(config.welcomeBotLink || '');
+    setWelcomeChannelLinkInput(config.welcomeChannelLink || '');
+    setWelcomeMessageInput(config.welcomeMessage || DEFAULT_WELCOME_TEMPLATE);
+  }, [config.welcomeBotLink, config.welcomeChannelLink, config.welcomeMessage, welcomeEditing]);
+
   const isConnected = bot.connectionState === 'connected';
   const lockedGroup = config.targetGroupJid
     ? config.groups.find((g) => g.jid === config.targetGroupJid)
     : undefined;
+
+  async function handleToggleWelcome() {
+    setTogglingWelcome(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const nextValue = !config.welcomeEnabled;
+      const next = await updateBotConfig(adminToken, {
+        welcomeEnabled: nextValue,
+      });
+      onStateUpdate(next);
+      setFeedback(
+        nextValue
+          ? 'Boas-vindas ativadas! Novos membros serão recebidos e marcados automaticamente em uma única mensagem.'
+          : 'Boas-vindas desativadas.'
+      );
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setTogglingWelcome(false);
+    }
+  }
+
+  async function handleSaveWelcomeConfig(e: FormEvent) {
+    e.preventDefault();
+    setSavingWelcome(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const next = await updateBotConfig(adminToken, {
+        welcomeBotLink: welcomeBotLinkInput.trim(),
+        welcomeChannelLink: welcomeChannelLinkInput.trim(),
+        welcomeMessage: welcomeMessageInput.trim() || DEFAULT_WELCOME_TEMPLATE,
+      });
+      onStateUpdate(next);
+      setWelcomeEditing(false);
+      setFeedback('Mensagem e links de boas-vindas salvos com sucesso.');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setSavingWelcome(false);
+    }
+  }
+
+  function handleOpenWelcomeEditor() {
+    setWelcomeBotLinkInput(config.welcomeBotLink || '');
+    setWelcomeChannelLinkInput(config.welcomeChannelLink || '');
+    setWelcomeMessageInput(config.welcomeMessage || DEFAULT_WELCOME_TEMPLATE);
+    setWelcomeEditing((prev) => !prev);
+  }
+
+  function insertWelcomeToken(token: string) {
+    setWelcomeMessageInput((prev) => (prev ? `${prev}${prev.endsWith(' ') || prev.endsWith('\n') ? '' : ' '}${token}` : token));
+  }
 
   async function handleSaveSiteConfig(e: FormEvent) {
     e.preventDefault();
@@ -430,6 +568,290 @@ export function GroupsWelcomeTab({
           {feedback}
         </div>
       )}
+
+      {/* Group Welcome Function (Batch Multi-Join + Editable Links & Message) */}
+      <section className="bg-[#121318] border border-zinc-800 rounded-xl overflow-hidden">
+        <div className="p-6 border-b border-zinc-800 flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${
+                config.welcomeEnabled
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
+                  : 'bg-[#09090B] border-zinc-800 text-zinc-400'
+              }`}
+            >
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-semibold text-white">
+                  Boas-vindas do Grupo
+                </h2>
+                <span
+                  className={`text-xs font-semibold ${
+                    config.welcomeEnabled ? 'text-emerald-400' : 'text-zinc-500'
+                  }`}
+                >
+                  · {config.welcomeEnabled ? 'Ativada' : 'Desativada'}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
+                Identifica quem entrar no grupo, dá as boas-vindas marcando a pessoa (ou junta e marca até 5+ aprovados de uma vez em uma única frase) e apresenta o bot com link e o canal de figurinhas.
+              </p>
+              <p className="text-[11px] font-mono text-zinc-500 mt-1.5">
+                {config.stats.welcomesSent || 0} boas-vindas enviada(s)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={togglingWelcome}
+              onClick={handleToggleWelcome}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                config.welcomeEnabled
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-blue-600 hover:bg-blue-500 text-white'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5" />
+              {togglingWelcome
+                ? 'Salvando...'
+                : config.welcomeEnabled
+                  ? 'Boas-vindas: Ativada'
+                  : 'Ativar Boas-vindas'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenWelcomeEditor}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#09090B] hover:bg-zinc-900 border border-zinc-700 text-zinc-200 rounded-lg transition-colors whitespace-nowrap"
+            >
+              {welcomeEditing ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+              {welcomeEditing ? 'Fechar edição' : 'Editar'}
+            </button>
+          </div>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {config.welcomeEnabled &&
+            !config.targetGroupJid &&
+            !config.groups.some((g) => g.enabled && g.welcomeEnabled) && (
+              <div className="p-3 rounded-lg bg-amber-950/50 border border-amber-700/70 text-xs text-amber-200">
+                Sincronize ou ative o grupo destino abaixo para que o bot saiba em qual grupo enviar as boas-vindas.
+              </div>
+            )}
+
+          {!welcomeEditing ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-2.5 text-xs">
+                <div>
+                  <span className="text-zinc-500 block">Link do bot de figurinhas:</span>
+                  <span className="font-mono text-zinc-200 break-all">
+                    {config.welcomeBotLink || 'Ainda não definido (clique em Editar para colocar o link)'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-zinc-500 block">Link do canal de figurinhas:</span>
+                  <span className="font-mono text-zinc-200 break-all">
+                    {config.welcomeChannelLink ||
+                      config.targetChannelInviteLink ||
+                      'Ainda não definido (clique em Editar para colocar o link)'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-400">
+                    Prévia da mensagem no WhatsApp
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setWelcomePreviewMode(1)}
+                      className={`px-2 py-0.5 text-[11px] rounded border ${
+                        welcomePreviewMode === 1
+                          ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
+                          : 'bg-[#121318] border-zinc-800 text-zinc-400'
+                      }`}
+                    >
+                      1 pessoa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWelcomePreviewMode(5)}
+                      className={`px-2 py-0.5 text-[11px] rounded border ${
+                        welcomePreviewMode === 5
+                          ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
+                          : 'bg-[#121318] border-zinc-800 text-zinc-400'
+                      }`}
+                    >
+                      5 de uma vez
+                    </button>
+                  </div>
+                </div>
+                <pre className="text-xs text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed bg-[#121318] border border-zinc-800/80 rounded-lg p-3">
+                  {buildClientWelcomePreview({
+                    template: config.welcomeMessage || DEFAULT_WELCOME_TEMPLATE,
+                    botName: config.botName || 'Neitan',
+                    groupName: config.targetGroupName || 'Grupo de Figurinhas',
+                    botLink: config.welcomeBotLink || '',
+                    channelLink: config.welcomeChannelLink || config.targetChannelInviteLink || '',
+                    sampleCount: welcomePreviewMode,
+                  })}
+                </pre>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSaveWelcomeConfig} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label
+                    htmlFor="welcome-bot-link"
+                    className="block text-xs font-medium text-zinc-300 mb-1.5"
+                  >
+                    Link do bot que faz a figurinha
+                  </label>
+                  <input
+                    id="welcome-bot-link"
+                    type="text"
+                    value={welcomeBotLinkInput}
+                    onChange={(e) => setWelcomeBotLinkInput(e.target.value)}
+                    placeholder="https://seu-link-do-bot.onrender.com"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="welcome-channel-link"
+                    className="block text-xs font-medium text-zinc-300 mb-1.5"
+                  >
+                    Link do canal de figurinhas
+                  </label>
+                  <input
+                    id="welcome-channel-link"
+                    type="text"
+                    value={welcomeChannelLinkInput}
+                    onChange={(e) => setWelcomeChannelLinkInput(e.target.value)}
+                    placeholder={
+                      config.targetChannelInviteLink || 'https://whatsapp.com/channel/...'
+                    }
+                    className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label htmlFor="welcome-message" className="text-xs font-medium text-zinc-300">
+                    Mensagem de boas-vindas (aceita marcadores automáticos)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setWelcomeMessageInput(DEFAULT_WELCOME_TEMPLATE)}
+                    className="inline-flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    Restaurar modelo padrão
+                  </button>
+                </div>
+
+                <textarea
+                  id="welcome-message"
+                  rows={7}
+                  maxLength={1500}
+                  value={welcomeMessageInput}
+                  onChange={(e) => setWelcomeMessageInput(e.target.value)}
+                  className="w-full p-3.5 text-sm bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                />
+
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  <span className="text-[11px] text-zinc-500 mr-1">Inserir:</span>
+                  {[
+                    { token: '{saudacao}', label: 'Saudação + Menções' },
+                    { token: '{mencoes}', label: 'Só @menções' },
+                    { token: '{bot_link}', label: 'Link do Bot' },
+                    { token: '{canal_link}', label: 'Link do Canal' },
+                    { token: '{grupo}', label: 'Nome do Grupo' },
+                  ].map((item) => (
+                    <button
+                      key={item.token}
+                      type="button"
+                      onClick={() => insertWelcomeToken(item.token)}
+                      className="px-2 py-1 text-[11px] font-mono bg-[#09090B] hover:bg-zinc-900 border border-zinc-800 text-zinc-300 rounded"
+                    >
+                      + {item.token}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#09090B] border border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-400">
+                    Prévia ao vivo ({welcomePreviewMode === 5 ? '5 entrando juntos' : '1 pessoa'})
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setWelcomePreviewMode(1)}
+                      className={`px-2 py-0.5 text-[11px] rounded border ${
+                        welcomePreviewMode === 1
+                          ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
+                          : 'bg-[#121318] border-zinc-800 text-zinc-400'
+                      }`}
+                    >
+                      1 pessoa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWelcomePreviewMode(5)}
+                      className={`px-2 py-0.5 text-[11px] rounded border ${
+                        welcomePreviewMode === 5
+                          ? 'bg-blue-600/20 border-blue-500/40 text-blue-300'
+                          : 'bg-[#121318] border-zinc-800 text-zinc-400'
+                      }`}
+                    >
+                      5 de uma vez
+                    </button>
+                  </div>
+                </div>
+                <pre className="text-xs text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed">
+                  {buildClientWelcomePreview({
+                    template: welcomeMessageInput,
+                    botName: config.botName || 'Neitan',
+                    groupName: config.targetGroupName || 'Grupo de Figurinhas',
+                    botLink: welcomeBotLinkInput,
+                    channelLink: welcomeChannelLinkInput || config.targetChannelInviteLink || '',
+                    sampleCount: welcomePreviewMode,
+                  })}
+                </pre>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="submit"
+                  disabled={savingWelcome}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingWelcome ? 'Salvando...' : 'Salvar boas-vindas'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWelcomeEditing(false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#09090B] hover:bg-zinc-900 border border-zinc-800 text-zinc-300 text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </section>
 
       {/* Public Site Description & Title Editor */}
       <section className="bg-[#121318] border border-zinc-800 rounded-xl overflow-hidden">

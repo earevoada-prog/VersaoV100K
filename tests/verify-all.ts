@@ -266,11 +266,13 @@ async function main() {
 
   const { buildSticker } = await import('../server/stickerEngine.ts');
   const { validateUploadedMediaFile } = await import('../server/security.ts');
-  const { configStore } = await import('../server/configStore.ts');
+  const { configStore, DEFAULT_WELCOME_MESSAGE } = await import('../server/configStore.ts');
   const {
+    buildGroupWelcomeMessage,
     canonicalizeSocialUrlForDedup,
     classifyJobError,
     computeWhatsAppAudioSidecar,
+    formatPortugueseMentionsList,
     installAudioStickerProtoHook,
     whatsappBot,
   } = await import('../server/whatsappBot.ts');
@@ -1967,7 +1969,225 @@ async function main() {
     assert.equal(botRejectPriv.requestQueue.length, queueBeforeReject, 'Rejected image/GIF/sticker must never enqueue');
     console.log('PASS Test 14');
 
-    console.log('\nALL 14 TESTS PASSED SUCCESSFULLY!');
+    // =========================================================================
+    // TEST 15: Group Welcome ("Boas-vindas"), 5-Member Batching & Admin Config API
+    // =========================================================================
+    console.log('Running Test 15: Group welcome single & 5-member single-sentence batching...');
+
+    // 15a. Formatting & message rendering (1, 2, and 5 mentions)
+    const oneMention = formatPortugueseMentionsList(['5511900000001:4@s.whatsapp.net']);
+    assert.deepEqual(oneMention.mentions, ['5511900000001@s.whatsapp.net']);
+    assert.equal(oneMention.mentionsText, '@5511900000001');
+
+    const fiveMentions = formatPortugueseMentionsList([
+      '5511900000001@s.whatsapp.net',
+      '5511900000002@s.whatsapp.net',
+      '5511900000003@s.whatsapp.net',
+      '5511900000004@s.whatsapp.net',
+      '5511900000005:2@s.whatsapp.net',
+    ]);
+    assert.equal(fiveMentions.mentions.length, 5);
+    assert.equal(
+      fiveMentions.mentionsText,
+      '@5511900000001, @5511900000002, @5511900000003, @5511900000004 e @5511900000005'
+    );
+
+    const renderedFive = buildGroupWelcomeMessage({
+      participantJids: fiveMentions.mentions,
+      groupName: 'Figurinhas VIP',
+      botName: 'Neitan',
+      template: DEFAULT_WELCOME_MESSAGE,
+      botLink: 'https://bot.exemplo.com/fazer',
+      channelLink: 'https://whatsapp.com/channel/0029VaTEST123',
+    });
+    assert.equal(renderedFive.mentions.length, 5);
+    assert.ok(
+      renderedFive.text.includes(
+        'Sejam bem-vindos(as), @5511900000001, @5511900000002, @5511900000003, @5511900000004 e @5511900000005'
+      ),
+      'Five joiners must share a single greeting sentence'
+    );
+    assert.ok(renderedFive.text.includes('https://bot.exemplo.com/fazer'));
+    assert.ok(renderedFive.text.includes('https://whatsapp.com/channel/0029VaTEST123'));
+
+    // Blank links omit link lines cleanly and custom message without tokens auto-prepends greeting
+    const renderedCustomNoTokens = buildGroupWelcomeMessage({
+      participantJids: ['5511900000011@s.whatsapp.net', '5511900000012@s.whatsapp.net'],
+      groupName: 'Figurinhas VIP',
+      botName: 'Neitan',
+      template: 'Confira as novidades do grupo!',
+      botLink: '',
+      channelLink: '',
+    });
+    assert.equal(renderedCustomNoTokens.mentions.length, 2);
+    assert.ok(
+      renderedCustomNoTokens.text.startsWith('Sejam bem-vindos(as), @5511900000011 e @5511900000012!'),
+      'Custom template without tokens must still start with the single greeting sentence'
+    );
+
+    // 15b. Admin API persistence & link validation
+    const prevWelcomePass = process.env.ADMIN_PASSCODE;
+    process.env.ADMIN_PASSCODE = 'test_welcome_pass_2026';
+    const { httpServer: wServer } = await createExpressApp({ enableVite: false });
+    await new Promise<void>((resolve) => wServer.listen(0, '127.0.0.1', resolve));
+    const wPort = (wServer.address() as AddressInfo).port;
+    const wBaseUrl = `http://127.0.0.1:${wPort}`;
+
+    const welcomeMessagesSent: Array<{ jid: string; text: string; mentions: string[] }> = [];
+    const botWelcomePriv = whatsappBot as unknown as {
+      sock: WASocket | null;
+      state: string;
+      manualDisconnect: boolean;
+      connectedUser: { id: string; name: string } | null;
+      welcomeBatchDelayMs: number;
+      recentWelcomedParticipants: Map<string, number>;
+      pendingWelcomeBatches: Map<string, { jids: string[]; timer: ReturnType<typeof setTimeout>; sock: WASocket }>;
+      handleGroupParticipantsUpdate: (
+        sock: WASocket,
+        ev: { id: string; action: string; participants: Array<string | { id?: string; jid?: string }> }
+      ) => Promise<void>;
+    };
+    const prevWelcomeDelay = botWelcomePriv.welcomeBatchDelayMs;
+
+    try {
+      const wLoginRes = await fetch(`${wBaseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: 'test_welcome_pass_2026' }),
+      });
+      assert.equal(wLoginRes.status, 200);
+      const { token: wToken } = (await wLoginRes.json()) as { token: string };
+
+      const badLinkRes = await fetch(`${wBaseUrl}/api/admin/config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${wToken}` },
+        body: JSON.stringify({ welcomeBotLink: 'javascript:alert(1)' }),
+      });
+      assert.equal(badLinkRes.status, 400, 'Unsafe URL protocol must be rejected');
+
+      const saveWelcomeRes = await fetch(`${wBaseUrl}/api/admin/config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${wToken}` },
+        body: JSON.stringify({
+          welcomeEnabled: true,
+          welcomeBotLink: 'facasuafigurinhasom.onrender.com',
+          welcomeChannelLink: 'https://whatsapp.com/channel/0029VaWELCOME99',
+          welcomeMessage:
+            '{saudacao}! 👋\n🤖 Bot de figurinhas ({bot_name}): {bot_link}\n📢 Canal de figurinhas: {canal_link}',
+        }),
+      });
+      assert.equal(saveWelcomeRes.status, 200);
+      const savedWelcomeJson = (await saveWelcomeRes.json()) as {
+        config: { welcomeEnabled: boolean; welcomeBotLink: string; welcomeChannelLink: string };
+      };
+      assert.equal(savedWelcomeJson.config.welcomeEnabled, true);
+      assert.equal(savedWelcomeJson.config.welcomeBotLink, 'https://facasuafigurinhasom.onrender.com/');
+      assert.equal(savedWelcomeJson.config.welcomeChannelLink, 'https://whatsapp.com/channel/0029VaWELCOME99');
+
+      // 15c. Bot participant event handling + 5-person batching
+      const wSock = createFakeSocket({
+        groups: groupsMap,
+        onSendMessage: async (jid, content) => {
+          welcomeMessagesSent.push({ jid, text: content.text || '', mentions: content.mentions || [] });
+        },
+        onRelay: async () => {},
+      });
+      botWelcomePriv.manualDisconnect = false;
+      botWelcomePriv.sock = wSock;
+      botWelcomePriv.state = 'connected';
+      botWelcomePriv.connectedUser = { id: '5511999990000:1@s.whatsapp.net', name: 'Neitan' };
+      botWelcomePriv.welcomeBatchDelayMs = 45;
+      botWelcomePriv.recentWelcomedParticipants.clear();
+      configStore.setTargetGroup(validGroupJid, 'Grupo Oficial Teste');
+
+      const welcomesBefore = configStore.get().stats.welcomesSent || 0;
+
+      // Disabled toggle -> sends nothing
+      configStore.update({ welcomeEnabled: false });
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: ['5511911110001@s.whatsapp.net'],
+      });
+      await new Promise((res) => setTimeout(res, 90));
+      assert.equal(welcomeMessagesSent.length, 0, 'Must not send when welcomeEnabled is false');
+
+      // Re-enable, test unrelated group & bot self JID -> sends nothing
+      configStore.update({ welcomeEnabled: true });
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: '999999999999999@g.us',
+        action: 'add',
+        participants: ['5511911110002@s.whatsapp.net'],
+      });
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: ['5511999990000:1@s.whatsapp.net'],
+      });
+      await new Promise((res) => setTimeout(res, 90));
+      assert.equal(welcomeMessagesSent.length, 0, 'Must ignore unrelated groups and bot own JID');
+
+      // Single joiner -> 1 greeting message
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: ['5511922220001@s.whatsapp.net'],
+      });
+      await new Promise((res) => setTimeout(res, 110));
+      assert.equal(welcomeMessagesSent.length, 1);
+      assert.equal(welcomeMessagesSent[0].jid, validGroupJid);
+      assert.deepEqual(welcomeMessagesSent[0].mentions, ['5511922220001@s.whatsapp.net']);
+      assert.ok(welcomeMessagesSent[0].text.includes('Seja bem-vindo(a), @5511922220001!'));
+      assert.ok(welcomeMessagesSent[0].text.includes('https://facasuafigurinhasom.onrender.com/'));
+      assert.ok(welcomeMessagesSent[0].text.includes('https://whatsapp.com/channel/0029VaWELCOME99'));
+
+      // 5 people accepted across rapid consecutive events -> merged into ONE message with 1 sentence & 5 mentions
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: [
+          { id: '5511933330001@s.whatsapp.net' },
+          { jid: '5511933330002:3@s.whatsapp.net' },
+        ],
+      });
+      await new Promise((res) => setTimeout(res, 15));
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: [
+          '5511933330003@s.whatsapp.net',
+          '5511933330004@s.whatsapp.net',
+          '5511933330005@s.whatsapp.net',
+        ],
+      });
+      await new Promise((res) => setTimeout(res, 120));
+
+      assert.equal(welcomeMessagesSent.length, 2, 'Rapid 5-person join must emit exactly 1 combined message');
+      const batchMsg = welcomeMessagesSent[1];
+      assert.equal(batchMsg.mentions.length, 5);
+      assert.ok(
+        batchMsg.text.includes(
+          'Sejam bem-vindos(as), @5511933330001, @5511933330002, @5511933330003, @5511933330004 e @5511933330005!'
+        ),
+        'All 5 joiners must be tagged in one single sentence'
+      );
+      assert.equal(configStore.get().stats.welcomesSent, welcomesBefore + 2);
+    } finally {
+      botWelcomePriv.welcomeBatchDelayMs = prevWelcomeDelay;
+      for (const b of botWelcomePriv.pendingWelcomeBatches.values()) {
+        clearTimeout(b.timer);
+      }
+      botWelcomePriv.pendingWelcomeBatches.clear();
+      if (prevWelcomePass === undefined) {
+        delete process.env.ADMIN_PASSCODE;
+      } else {
+        process.env.ADMIN_PASSCODE = prevWelcomePass;
+      }
+      await new Promise<void>((resolve) => wServer.close(() => resolve()));
+    }
+    console.log('PASS Test 15');
+
+    console.log('\nALL 15 TESTS PASSED SUCCESSFULLY!');
   } finally {
     const botCleanup = whatsappBot as unknown as { sock: WASocket | null; state: string; connectedUser: unknown };
     botCleanup.sock = null;

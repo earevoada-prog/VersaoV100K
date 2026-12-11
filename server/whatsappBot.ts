@@ -22,7 +22,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
-import { configStore, type StickerFraming } from './configStore.ts';
+import { configStore, DEFAULT_WELCOME_MESSAGE, type StickerFraming } from './configStore.ts';
 import {
   createFastSignalKeyStore,
   createFastUserDevicesCache,
@@ -41,6 +41,93 @@ const REQUESTER_DEDUP_TTL_MS = 5 * 60 * 1000;
 const GROUP_SOURCE_DEDUP_TTL_MS = 10 * 60 * 1000;
 const OUTPUT_HASH_DEDUP_TTL_MS = 10 * 60 * 1000;
 const WA_MSG_DEDUP_TTL_MS = 10 * 60 * 1000;
+const WELCOME_RECENT_DEDUP_TTL_MS = 60 * 1000;
+
+export function formatPortugueseMentionsList(participantJids: string[]): {
+  mentions: string[];
+  mentionsText: string;
+} {
+  const seen = new Set<string>();
+  const mentions: string[] = [];
+  const tags: string[] = [];
+
+  for (const raw of participantJids) {
+    const cleanJid = String(raw || '').trim().replace(/:[^@]+(?=@)/, '');
+    if (!cleanJid || !cleanJid.includes('@')) continue;
+    const userPart = cleanJid.split('@')[0].split(':')[0].trim();
+    if (!userPart) continue;
+    const dedupKey = userPart.toLowerCase();
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    mentions.push(cleanJid);
+    tags.push(`@${userPart}`);
+  }
+
+  if (tags.length === 0) {
+    return { mentions: [], mentionsText: '' };
+  }
+  if (tags.length === 1) {
+    return { mentions, mentionsText: tags[0] };
+  }
+  if (tags.length === 2) {
+    return { mentions, mentionsText: `${tags[0]} e ${tags[1]}` };
+  }
+  return {
+    mentions,
+    mentionsText: `${tags.slice(0, -1).join(', ')} e ${tags[tags.length - 1]}`,
+  };
+}
+
+export function buildGroupWelcomeMessage(params: {
+  participantJids: string[];
+  groupName: string;
+  botName: string;
+  template: string;
+  botLink: string;
+  channelLink: string;
+}): { text: string; mentions: string[] } {
+  const { mentions, mentionsText } = formatPortugueseMentionsList(params.participantJids);
+  const greetingPhrase =
+    mentions.length <= 1
+      ? `Seja bem-vindo(a), ${mentionsText || 'ao grupo'}`
+      : `Sejam bem-vindos(as), ${mentionsText}`;
+
+  const rawTemplate = (params.template || '').trim() || DEFAULT_WELCOME_MESSAGE;
+  const hasExplicitMentionToken = /\{(?:saudacao|mencoes)\}/i.test(rawTemplate);
+  const cleanBotLink = (params.botLink || '').trim();
+  const cleanChannelLink = (params.channelLink || '').trim();
+
+  let rendered = rawTemplate
+    .replace(/\{grupo\}/gi, params.groupName || 'nosso grupo')
+    .replace(/\{bot_name\}/gi, params.botName || 'Neitan');
+
+  if (cleanBotLink) {
+    rendered = rendered.replace(/\{bot_link\}/gi, cleanBotLink);
+  } else {
+    rendered = rendered
+      .replace(/^[^\n]*:\s*\{bot_link\}\s*$/gim, '')
+      .replace(/\{bot_link\}/gi, '(link em breve)');
+  }
+
+  if (cleanChannelLink) {
+    rendered = rendered.replace(/\{canal_link\}/gi, cleanChannelLink);
+  } else {
+    rendered = rendered
+      .replace(/^[^\n]*:\s*\{canal_link\}\s*$/gim, '')
+      .replace(/\{canal_link\}/gi, '(link em breve)');
+  }
+
+  rendered = rendered
+    .replace(/\{saudacao\}/gi, greetingPhrase)
+    .replace(/\{mencoes\}/gi, mentionsText);
+
+  if (!hasExplicitMentionToken && mentionsText) {
+    rendered = `${greetingPhrase}!\n\n${rendered}`;
+  }
+
+  rendered = rendered.replace(/\n{3,}/g, '\n\n').trim();
+  return { text: rendered, mentions };
+}
 
 let audioStickerProtoHookInstalled = false;
 const innerAudioStickerMessages = new WeakSet<object>();
@@ -1012,6 +1099,12 @@ class WhatsAppBotManager extends EventEmitter {
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
   private privateClearChain: Promise<unknown> = Promise.resolve();
   private lastPrivateClearAt = 0;
+  private welcomeBatchDelayMs = 2200;
+  private pendingWelcomeBatches = new Map<
+    string,
+    { jids: string[]; timer: NodeJS.Timeout; sock: WASocket }
+  >();
+  private recentWelcomedParticipants = new Map<string, number>();
   private webJobs = new Map<string, PublicWebJobStatus>();
   private webIpCooldowns = new Map<string, number>();
   private processedWaMsgIds = new Map<string, number>();
@@ -2684,37 +2777,7 @@ class WhatsAppBotManager extends EventEmitter {
 
       sock.ev.on('group-participants.update', async (ev) => {
         if (this.sock !== sock) return;
-        try {
-          // Keep cached group participant list fresh in RAM without re-fetching 1k+ members
-          const cachedMeta = this.groupMetadataCache.get(ev.id)?.data;
-          if (cachedMeta) {
-            const actorIds = ev.participants
-              .map((p) => (typeof p === 'string' ? p : (p as { id?: string }).id || ''))
-              .filter(Boolean);
-            const actorSet = new Set(actorIds);
-            if (ev.action === 'add') {
-              const existingSet = new Set(cachedMeta.participants.map((p) => p.id));
-              for (const id of actorIds) {
-                if (!existingSet.has(id)) {
-                  cachedMeta.participants.push({ id, admin: null });
-                }
-              }
-              cachedMeta.size = cachedMeta.participants.length;
-            } else if (ev.action === 'remove') {
-              cachedMeta.participants = cachedMeta.participants.filter((p) => !actorSet.has(p.id));
-              cachedMeta.size = cachedMeta.participants.length;
-            } else if (ev.action === 'promote' || ev.action === 'demote') {
-              const newRole = ev.action === 'promote' ? 'admin' : null;
-              for (const p of cachedMeta.participants) {
-                if (actorSet.has(p.id)) {
-                  p.admin = newRole;
-                }
-              }
-            }
-          }
-        } catch (err) {
-          this.addLog('error', `Erro ao atualizar lista de participantes: ${(err as Error).message}`);
-        }
+        await this.handleGroupParticipantsUpdate(sock, ev);
       });
 
       sock.ev.on('messages.upsert', async ({ messages, type }) => {
@@ -3042,6 +3105,190 @@ class WhatsAppBotManager extends EventEmitter {
       clearTimeout(timer);
     }
     this.privateClearTimers.clear();
+    for (const batch of this.pendingWelcomeBatches.values()) {
+      clearTimeout(batch.timer);
+    }
+    this.pendingWelcomeBatches.clear();
+  }
+
+  private async handleGroupParticipantsUpdate(
+    sock: WASocket,
+    ev: {
+      id: string;
+      action: string;
+      participants: Array<string | { id?: string; jid?: string; lid?: string; phoneNumber?: string }>;
+    }
+  ): Promise<void> {
+    try {
+      const actorIds = (ev.participants || [])
+        .map((p) => {
+          if (typeof p === 'string') return p;
+          return (p as { id?: string; jid?: string }).id || (p as { jid?: string }).jid || '';
+        })
+        .map((id) => id.trim().replace(/:[^@]+(?=@)/, ''))
+        .filter(Boolean);
+
+      // Keep cached group participant list fresh in RAM without re-fetching 1k+ members
+      const cachedMeta = this.groupMetadataCache.get(ev.id)?.data;
+      if (cachedMeta) {
+        const actorSet = new Set(actorIds);
+        if (ev.action === 'add') {
+          const existingSet = new Set(cachedMeta.participants.map((p) => p.id));
+          for (const id of actorIds) {
+            if (!existingSet.has(id)) {
+              cachedMeta.participants.push({ id, admin: null });
+            }
+          }
+          cachedMeta.size = cachedMeta.participants.length;
+        } else if (ev.action === 'remove') {
+          cachedMeta.participants = cachedMeta.participants.filter((p) => !actorSet.has(p.id));
+          cachedMeta.size = cachedMeta.participants.length;
+        } else if (ev.action === 'promote' || ev.action === 'demote') {
+          const newRole = ev.action === 'promote' ? 'admin' : null;
+          for (const p of cachedMeta.participants) {
+            if (actorSet.has(p.id)) {
+              p.admin = newRole;
+            }
+          }
+        }
+      }
+
+      if (ev.action !== 'add' || !ev.id || !ev.id.endsWith('@g.us') || actorIds.length === 0) {
+        return;
+      }
+
+      const cfg = configStore.get();
+      if (!cfg.welcomeEnabled) return;
+
+      const group = cfg.groups.find((g) => g.jid === ev.id);
+      const isTargetGroup = Boolean(cfg.targetGroupJid && ev.id === cfg.targetGroupJid);
+      const isGroupWelcomeEligible = Boolean(group && group.enabled && group.welcomeEnabled);
+      if (!isTargetGroup && !isGroupWelcomeEligible) {
+        return;
+      }
+
+      const botIds = this.getBotUserIdentifiers(sock);
+      const now = Date.now();
+      this.pruneExpiredMap(this.recentWelcomedParticipants, now, 1000);
+
+      const joinersToQueue: string[] = [];
+      for (const rawJid of actorIds) {
+        const userPart = this.extractJidUserPart(rawJid);
+        if (!userPart || botIds.has(userPart)) continue;
+        const dedupKey = `${ev.id}:${userPart}`;
+        if ((this.recentWelcomedParticipants.get(dedupKey) || 0) > now) continue;
+        joinersToQueue.push(rawJid);
+      }
+
+      if (joinersToQueue.length === 0) return;
+
+      const existingBatch = this.pendingWelcomeBatches.get(ev.id);
+      if (existingBatch) {
+        clearTimeout(existingBatch.timer);
+      }
+
+      const mergedJids = [...(existingBatch?.jids || [])];
+      const existingUsers = new Set(mergedJids.map((j) => this.extractJidUserPart(j)));
+      for (const jid of joinersToQueue) {
+        const userPart = this.extractJidUserPart(jid);
+        if (!existingUsers.has(userPart)) {
+          existingUsers.add(userPart);
+          mergedJids.push(jid);
+        }
+      }
+
+      if (mergedJids.length >= 25) {
+        this.pendingWelcomeBatches.set(ev.id, {
+          jids: mergedJids,
+          timer: setTimeout(() => {}, 0),
+          sock,
+        });
+        await this.flushPendingWelcomeBatch(ev.id);
+        return;
+      }
+
+      const timer = setTimeout(() => {
+        void this.flushPendingWelcomeBatch(ev.id);
+      }, this.welcomeBatchDelayMs);
+      timer.unref();
+      this.pendingWelcomeBatches.set(ev.id, { jids: mergedJids, timer, sock });
+    } catch (err) {
+      this.addLog('error', `Erro ao atualizar lista de participantes: ${(err as Error).message}`);
+    }
+  }
+
+  private async flushPendingWelcomeBatch(groupJid: string): Promise<void> {
+    const batch = this.pendingWelcomeBatches.get(groupJid);
+    if (!batch) return;
+    clearTimeout(batch.timer);
+    this.pendingWelcomeBatches.delete(groupJid);
+
+    if (this.sock !== batch.sock || this.state !== 'connected') return;
+    const cfg = configStore.get();
+    if (!cfg.welcomeEnabled || batch.jids.length === 0) return;
+
+    const now = Date.now();
+    this.pruneExpiredMap(this.recentWelcomedParticipants, now, 1000);
+
+    const eligibleJids: string[] = [];
+    for (const jid of batch.jids) {
+      const userPart = this.extractJidUserPart(jid);
+      if (!userPart) continue;
+      const dedupKey = `${groupJid}:${userPart}`;
+      if ((this.recentWelcomedParticipants.get(dedupKey) || 0) > now) continue;
+      this.recentWelcomedParticipants.set(dedupKey, now + WELCOME_RECENT_DEDUP_TTL_MS);
+      eligibleJids.push(jid);
+    }
+
+    if (eligibleJids.length === 0) return;
+
+    const cachedSubject = this.groupMetadataCache.get(groupJid)?.data?.subject;
+    const cfgGroupName = cfg.groups.find((g) => g.jid === groupJid)?.name;
+    const groupName =
+      cachedSubject ||
+      cfgGroupName ||
+      (cfg.targetGroupJid === groupJid ? cfg.targetGroupName : '') ||
+      'nosso grupo';
+
+    const { text, mentions } = buildGroupWelcomeMessage({
+      participantJids: eligibleJids,
+      groupName,
+      botName: cfg.botName || 'Neitan',
+      template: cfg.welcomeMessage || DEFAULT_WELCOME_MESSAGE,
+      botLink: cfg.welcomeBotLink || '',
+      channelLink: cfg.welcomeChannelLink || cfg.targetChannelInviteLink || '',
+    });
+
+    try {
+      await this.withGroupSendLock(groupJid, async () => {
+        if (this.sock !== batch.sock || this.state !== 'connected') return;
+        const sent = await batch.sock.sendMessage(
+          groupJid,
+          { text, mentions },
+          { useCachedGroupMetadata: true }
+        );
+        const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
+        if (sentId) {
+          const sentNow = Date.now();
+          this.pruneExpiredMap(this.botSentMsgIds, sentNow, 500);
+          this.botSentMsgIds.set(`${groupJid}:${sentId}`, sentNow + 2 * 60 * 1000);
+        }
+      });
+
+      configStore.recordWelcome();
+      this.addLog(
+        'info',
+        `Boas-vindas enviadas para ${mentions.length} novo(s) membro(s) no grupo.`,
+        groupName
+      );
+      this.emit('update', this.getSnapshot());
+    } catch (err) {
+      this.addLog(
+        'warn',
+        `Não foi possível enviar boas-vindas no grupo: ${(err as Error).message}`,
+        groupName
+      );
+    }
   }
 
   private schedulePrivateChatClear(sock: WASocket, jid: string, msg: WAMessage): void {

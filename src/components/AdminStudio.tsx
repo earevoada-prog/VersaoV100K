@@ -31,7 +31,7 @@ export type AdminTabId = 'connection' | 'groups' | 'commands' | 'errors' | 'rend
 
 const NAV_ITEMS: Array<{ id: AdminTabId; label: string; icon: typeof QrCode }> = [
   { id: 'connection', label: 'Conexão e Fila', icon: QrCode },
-  { id: 'groups', label: 'Site e Canal', icon: Users },
+  { id: 'groups', label: 'Site, Canal e Boas-vindas', icon: Users },
   { id: 'commands', label: 'Comandos e Senha', icon: Terminal },
   { id: 'errors', label: 'Erros', icon: AlertTriangle },
   { id: 'render', label: 'Anti-Ban e Render 24/7', icon: Cpu },

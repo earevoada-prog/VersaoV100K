@@ -69,6 +69,8 @@ export interface BotConfig {
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
   welcomeMessage: string;
+  welcomeBotLink: string;
+  welcomeChannelLink: string;
   commands: CommandConfig;
   optimization: OptimizationConfig;
   groups: GroupConfig[];

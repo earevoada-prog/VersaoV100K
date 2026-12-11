@@ -77,6 +77,12 @@ function unwrapRedirectWrapperUrl(rawUrl: string): string {
         return inner;
       }
     }
+    if (matchesDomain(host, 'fxtwitter.com') && parsed.pathname === '/2/go') {
+      const inner = parsed.searchParams.get('url');
+      if (inner && /^https?:\/\//i.test(inner)) {
+        return inner;
+      }
+    }
     if (matchesDomain(host, 'instagram.com') && parsed.pathname.startsWith('/accounts/login')) {
       const nextParam = parsed.searchParams.get('next');
       if (nextParam) {
@@ -91,7 +97,7 @@ function unwrapRedirectWrapperUrl(rawUrl: string): string {
 }
 
 const BARE_SOCIAL_OR_MEDIA_URL_RE =
-  /(?:^|[\s<("'\u201C])((?:[a-z0-9-]+\.)?(?:instagram\.com|instagr\.am|ddinstagram\.com|kkinstagram\.com|uuinstagram\.com|vxinstagram\.com|tiktok\.com|vxtiktok\.com|tiktxk\.com|tnktok\.com|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|twittpr\.com|t\.co|twimg\.com|threads\.net|threads\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|reddit\.com|redd\.it|v\.redd\.it|kwai\.com|pinterest\.com|pin\.it|vimeo\.com)\/[^\s<>"{}|\\^`[\]]+)/i;
+  /(?:^|[\s<("'\u201C])((?:[a-z0-9-]+\.)?(?:instagram\.com|instagr\.am|ddinstagram\.com|kkinstagram\.com|uuinstagram\.com|vxinstagram\.com|eeinstagram\.com|instagramez\.com|tiktok\.com|vxtiktok\.com|tiktxk\.com|tnktok\.com|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|twittpr\.com|girlcockx\.com|cunnyx\.com|xtwitter\.com|t\.co|twimg\.com|threads\.net|threads\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|reddit\.com|redd\.it|v\.redd\.it|kwai\.com|pinterest\.com|pin\.it|vimeo\.com)\/[^\s<>"{}|\\^`[\]]+)/i;
 
 export function normalizeSocialUrlCandidate(rawInput: string): string {
   const cleaned = stripInvisibleChars(rawInput || '').trim();
