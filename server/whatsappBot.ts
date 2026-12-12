@@ -1099,7 +1099,7 @@ class WhatsAppBotManager extends EventEmitter {
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
   private privateClearChain: Promise<unknown> = Promise.resolve();
   private lastPrivateClearAt = 0;
-  private welcomeBatchDelayMs = 2200;
+  private welcomeBatchDelayMs = 6000;
   private pendingWelcomeBatches = new Map<
     string,
     { jids: string[]; timer: NodeJS.Timeout; sock: WASocket }
@@ -3351,16 +3351,27 @@ class WhatsAppBotManager extends EventEmitter {
     }
   ): Promise<void> {
     try {
-      const actorIds = (ev.participants || [])
+      const groupJid = String(ev.id || '').trim();
+      const participantEntries = (ev.participants || [])
         .map((p) => {
-          if (typeof p === 'string') return p;
-          return (p as { id?: string; jid?: string }).id || (p as { jid?: string }).jid || '';
+          if (typeof p === 'string') {
+            const clean = p.trim().replace(/:[^@]+(?=@)/, '');
+            return clean ? { primary: clean, aliases: [clean] } : null;
+          }
+          const primaryRaw = p.id || p.jid || p.phoneNumber || p.lid || '';
+          const primary = primaryRaw.trim().replace(/:[^@]+(?=@)/, '');
+          if (!primary) return null;
+          const aliases = [p.id, p.jid, p.phoneNumber, p.lid]
+            .map((v) => (typeof v === 'string' ? v.trim().replace(/:[^@]+(?=@)/, '') : ''))
+            .filter(Boolean);
+          return { primary, aliases };
         })
-        .map((id) => id.trim().replace(/:[^@]+(?=@)/, ''))
-        .filter(Boolean);
+        .filter((entry): entry is { primary: string; aliases: string[] } => Boolean(entry));
+
+      const actorIds = participantEntries.map((e) => e.primary);
 
       // Keep cached group participant list fresh in RAM without re-fetching 1k+ members
-      const cachedMeta = this.groupMetadataCache.get(ev.id)?.data;
+      const cachedMeta = this.groupMetadataCache.get(groupJid)?.data;
       if (cachedMeta) {
         const actorSet = new Set(actorIds);
         if (ev.action === 'add') {
@@ -3384,16 +3395,16 @@ class WhatsAppBotManager extends EventEmitter {
         }
       }
 
-      if (ev.action !== 'add' || !ev.id || !ev.id.endsWith('@g.us') || actorIds.length === 0) {
+      if (ev.action !== 'add' || !groupJid || !groupJid.endsWith('@g.us') || participantEntries.length === 0) {
         return;
       }
 
       const cfg = configStore.get();
       if (!cfg.welcomeEnabled) return;
 
-      const group = cfg.groups.find((g) => g.jid === ev.id);
-      const isWelcomeGroup = Boolean(cfg.welcomeGroupJid && ev.id === cfg.welcomeGroupJid);
-      const isTargetGroup = Boolean(cfg.targetGroupJid && ev.id === cfg.targetGroupJid);
+      const group = cfg.groups.find((g) => g.jid === groupJid);
+      const isWelcomeGroup = Boolean(cfg.welcomeGroupJid && groupJid === cfg.welcomeGroupJid);
+      const isTargetGroup = Boolean(cfg.targetGroupJid && groupJid === cfg.targetGroupJid);
       const isGroupWelcomeEligible = Boolean(group && group.enabled && group.welcomeEnabled);
       if (!isWelcomeGroup && !isTargetGroup && !isGroupWelcomeEligible) {
         return;
@@ -3404,17 +3415,21 @@ class WhatsAppBotManager extends EventEmitter {
       this.pruneExpiredMap(this.recentWelcomedParticipants, now, 1000);
 
       const joinersToQueue: string[] = [];
-      for (const rawJid of actorIds) {
-        const userPart = this.extractJidUserPart(rawJid);
-        if (!userPart || botIds.has(userPart)) continue;
-        const dedupKey = `${ev.id}:${userPart}`;
-        if ((this.recentWelcomedParticipants.get(dedupKey) || 0) > now) continue;
-        joinersToQueue.push(rawJid);
+      for (const entry of participantEntries) {
+        const aliasUsers = entry.aliases
+          .map((a) => this.extractJidUserPart(a))
+          .filter(Boolean);
+        if (aliasUsers.length === 0) continue;
+        if (aliasUsers.some((u) => botIds.has(u))) continue;
+        if (aliasUsers.some((u) => (this.recentWelcomedParticipants.get(`${groupJid}:${u}`) || 0) > now)) {
+          continue;
+        }
+        joinersToQueue.push(entry.primary);
       }
 
       if (joinersToQueue.length === 0) return;
 
-      const existingBatch = this.pendingWelcomeBatches.get(ev.id);
+      const existingBatch = this.pendingWelcomeBatches.get(groupJid);
       if (existingBatch) {
         clearTimeout(existingBatch.timer);
       }
@@ -3429,21 +3444,21 @@ class WhatsAppBotManager extends EventEmitter {
         }
       }
 
-      if (mergedJids.length >= 25) {
-        this.pendingWelcomeBatches.set(ev.id, {
+      if (mergedJids.length >= 250) {
+        this.pendingWelcomeBatches.set(groupJid, {
           jids: mergedJids,
           timer: setTimeout(() => {}, 0),
           sock,
         });
-        await this.flushPendingWelcomeBatch(ev.id);
+        await this.flushPendingWelcomeBatch(groupJid);
         return;
       }
 
       const timer = setTimeout(() => {
-        void this.flushPendingWelcomeBatch(ev.id);
+        void this.flushPendingWelcomeBatch(groupJid);
       }, this.welcomeBatchDelayMs);
       timer.unref();
-      this.pendingWelcomeBatches.set(ev.id, { jids: mergedJids, timer, sock });
+      this.pendingWelcomeBatches.set(groupJid, { jids: mergedJids, timer, sock });
     } catch (err) {
       this.addLog('error', `Erro ao atualizar lista de participantes: ${(err as Error).message}`);
     }

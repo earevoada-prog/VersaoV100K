@@ -2070,6 +2070,7 @@ async function main() {
       ) => Promise<void>;
     };
     const prevWelcomeDelay = botWelcomePriv.welcomeBatchDelayMs;
+    assert.equal(prevWelcomeDelay, 6000, 'Default welcome batch debounce must wait 6 seconds after last join');
 
     try {
       const wLoginRes = await fetch(`${wBaseUrl}/api/admin/login`, {
@@ -2201,6 +2202,50 @@ async function main() {
       );
       assert.equal(configStore.get().stats.welcomesSent, welcomesBefore + 2);
 
+      // 15c-bis. Staggered 2-person join resets the timer and sends ONE single combined message
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: ['5511955550001@s.whatsapp.net'],
+      });
+      await new Promise((res) => setTimeout(res, 25));
+      assert.equal(welcomeMessagesSent.length, 2, 'Must still be waiting before debounce finishes');
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: ['5511955550002@s.whatsapp.net'],
+      });
+      await new Promise((res) => setTimeout(res, 25));
+      assert.equal(welcomeMessagesSent.length, 2, 'Timer must reset when second person joins');
+      await new Promise((res) => setTimeout(res, 60));
+      assert.equal(welcomeMessagesSent.length, 3, '2 staggered people must receive exactly 1 combined welcome');
+      assert.deepEqual(welcomeMessagesSent[2].mentions, [
+        '5511955550001@s.whatsapp.net',
+        '5511955550002@s.whatsapp.net',
+      ]);
+      assert.ok(
+        welcomeMessagesSent[2].text.includes('Sejam bem-vindos(as), @5511955550001 e @5511955550002!')
+      );
+
+      // 15c-ter. 26 people approved in batches (over old 25 cap) -> still ONE single message
+      const twentySixBatchA = Array.from({ length: 13 }, (_, idx) => `55119666600${String(idx + 1).padStart(2, '0')}@s.whatsapp.net`);
+      const twentySixBatchB = Array.from({ length: 13 }, (_, idx) => `55119666600${String(idx + 14).padStart(2, '0')}@s.whatsapp.net`);
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: twentySixBatchA,
+      });
+      await new Promise((res) => setTimeout(res, 25));
+      assert.equal(welcomeMessagesSent.length, 3, 'Must wait during staggered 26-person approvals');
+      await botWelcomePriv.handleGroupParticipantsUpdate(wSock, {
+        id: validGroupJid,
+        action: 'add',
+        participants: twentySixBatchB,
+      });
+      await new Promise((res) => setTimeout(res, 90));
+      assert.equal(welcomeMessagesSent.length, 4, 'All 26 approved joiners must be combined into 1 message');
+      assert.equal(welcomeMessagesSent[3].mentions.length, 26);
+
       // 15d. Dedicated Welcome Group isolation: syncing welcomeGroupJid MUST NOT set targetGroupJid or send stickers to that group!
       const clearTargetRes = await fetch(`${wBaseUrl}/api/admin/bot/target-group`, {
         method: 'DELETE',
@@ -2262,10 +2307,10 @@ async function main() {
         participants: ['5511944440001@s.whatsapp.net'],
       });
       await new Promise((res) => setTimeout(res, 110));
-      assert.equal(welcomeMessagesSent.length, 3);
-      assert.equal(welcomeMessagesSent[2].jid, welcomeOnlyGroupJid);
-      assert.ok(welcomeMessagesSent[2].text.includes('Grupo Boas-vindas VIP'));
-      assert.ok(welcomeMessagesSent[2].text.includes('@5511944440001'));
+      assert.equal(welcomeMessagesSent.length, 5);
+      assert.equal(welcomeMessagesSent[4].jid, welcomeOnlyGroupJid);
+      assert.ok(welcomeMessagesSent[4].text.includes('Grupo Boas-vindas VIP'));
+      assert.ok(welcomeMessagesSent[4].text.includes('@5511944440001'));
 
       // Stickers submitted on site MUST go ONLY to Channel (@newsletter) and NEVER to welcomeOnlyGroupJid
       const isolationChannelJid = '120363999999999988@newsletter';

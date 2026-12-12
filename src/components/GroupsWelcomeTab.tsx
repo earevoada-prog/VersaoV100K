@@ -579,7 +579,7 @@ export function GroupsWelcomeTab({
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-                Identifica quem entrar no grupo, dá as boas-vindas marcando a pessoa (ou junta e marca até 5+ aprovados de uma vez em uma única frase) e apresenta o bot com link e o canal de figurinhas.
+                Identifica quem entrar no grupo, aguarda 6 segundos sem novas entradas ou aprovações e envia uma única mensagem de boas-vindas marcando todo mundo junto (2, 5, 20 ou mais pessoas), apresentando o bot e o canal de figurinhas.
               </p>
               <p className="text-[11px] font-mono text-zinc-500 mt-1.5">
                 {config.stats.welcomesSent || 0} boas-vindas enviada(s)
