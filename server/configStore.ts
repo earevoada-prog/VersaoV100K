@@ -13,6 +13,15 @@ export interface GroupConfig {
   lastActiveAt: string;
 }
 
+export interface ChannelConfig {
+  jid: string;
+  name: string;
+  subscribers: number;
+  role: string | null;
+  canPost: boolean;
+  inviteLink: string;
+}
+
 export interface CommandConfig {
   audioSticker: string[];
   sticker: string[];
@@ -77,6 +86,7 @@ export interface BotConfig {
   commands: CommandConfig;
   optimization: OptimizationConfig;
   groups: GroupConfig[];
+  channels: ChannelConfig[];
   stats: BotStats;
   maintenanceMode: boolean;
   maintenanceMessage: string;
@@ -148,6 +158,7 @@ export const DEFAULT_CONFIG: BotConfig = {
     globalMinSendDelayMs: 800,
   },
   groups: [],
+  channels: [],
   stats: {
     totalStickers: 0,
     totalAudioStickers: 0,
@@ -188,6 +199,30 @@ function sanitizeGroups(rawGroups: unknown): GroupConfig[] {
     }));
 }
 
+function sanitizeChannels(rawChannels: unknown): ChannelConfig[] {
+  if (!Array.isArray(rawChannels)) return [];
+  const seen = new Set<string>();
+  const out: ChannelConfig[] = [];
+  for (const ch of rawChannels) {
+    if (!ch || typeof ch !== 'object') continue;
+    const raw = ch as Partial<ChannelConfig>;
+    const jid = typeof raw.jid === 'string' ? raw.jid.trim() : '';
+    if (!jid || !jid.endsWith('@newsletter') || seen.has(jid)) continue;
+    seen.add(jid);
+    const role = typeof raw.role === 'string' && raw.role.trim() ? raw.role.trim().toUpperCase() : null;
+    const canPost = typeof raw.canPost === 'boolean' ? raw.canPost : role === null || role === 'OWNER' || role === 'ADMIN';
+    out.push({
+      jid,
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : jid.replace('@newsletter', ''),
+      subscribers: Math.max(0, Number(raw.subscribers) || 0),
+      role,
+      canPost,
+      inviteLink: typeof raw.inviteLink === 'string' ? raw.inviteLink.trim() : '',
+    });
+  }
+  return out;
+}
+
 export class ConfigStore {
   private config: BotConfig;
 
@@ -223,6 +258,7 @@ export class ConfigStore {
   private normalizeLoaded(parsed: Partial<BotConfig> & { defaultFraming?: string }): BotConfig {
     const framing: StickerFraming = parsed.defaultFraming === 'contain' ? 'contain' : 'cover';
     const groups = sanitizeGroups(parsed.groups);
+    const channels = sanitizeChannels(parsed.channels);
     const rawOpt = parsed.optimization || ({} as Partial<OptimizationConfig>);
     const rawStats = parsed.stats || ({} as Partial<BotStats>);
 
@@ -348,6 +384,7 @@ export class ConfigStore {
         };
       })(),
       groups,
+      channels,
       stats: {
         totalStickers: Math.max(0, Number(rawStats.totalStickers) || 0),
         totalAudioStickers: Math.max(0, Number(rawStats.totalAudioStickers) || 0),
@@ -535,6 +572,7 @@ export class ConfigStore {
         ...(patch.stats || {}),
       },
       groups: Array.isArray(patch.groups) ? sanitizeGroups(patch.groups) : this.config.groups,
+      channels: Array.isArray(patch.channels) ? sanitizeChannels(patch.channels) : this.config.channels,
       maintenanceMode:
         typeof patch.maintenanceMode === 'boolean' ? patch.maintenanceMode : this.config.maintenanceMode,
       maintenanceMessage:
@@ -662,6 +700,54 @@ export class ConfigStore {
     this.config.targetChannelInviteLink = '';
     this.config.customized = true;
     this.persist(this.config);
+  }
+
+  setChannels(channels: ChannelConfig[]): ChannelConfig[] {
+    const clean = sanitizeChannels(channels);
+    this.config.channels = clean;
+    this.config.customized = true;
+    this.persist(this.config);
+    return clean;
+  }
+
+  upsertChannel(channel: ChannelConfig): ChannelConfig {
+    const [clean] = sanitizeChannels([channel]);
+    if (!clean) {
+      throw new Error('Canal inválido.');
+    }
+    const existingIdx = this.config.channels.findIndex((c) => c.jid === clean.jid);
+    if (existingIdx >= 0) {
+      const next = [...this.config.channels];
+      next[existingIdx] = {
+        ...next[existingIdx],
+        ...clean,
+        inviteLink: clean.inviteLink || next[existingIdx].inviteLink || '',
+      };
+      this.config.channels = next;
+    } else {
+      this.config.channels = [clean, ...this.config.channels];
+    }
+    this.config.customized = true;
+    this.persist(this.config);
+    return clean;
+  }
+
+  removeChannel(jid: string): boolean {
+    const before = this.config.channels.length;
+    this.config.channels = this.config.channels.filter((c) => c.jid !== jid);
+    let changed = this.config.channels.length !== before;
+    if (this.config.targetChannelJid === jid) {
+      this.config.targetChannelJid = null;
+      this.config.targetChannelName = '';
+      this.config.targetChannelInviteLink = '';
+      changed = true;
+    }
+    if (changed) {
+      this.config.customized = true;
+      this.persist(this.config);
+      return true;
+    }
+    return false;
   }
 
   setWelcomeGroup(jid: string, name: string, inviteLink?: string): GroupConfig {

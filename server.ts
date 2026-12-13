@@ -711,6 +711,40 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     }
   });
 
+  app.post('/api/admin/bot/sync-channels', requireAdmin, async (_req, res) => {
+    try {
+      await whatsappBot.syncParticipatingChannels();
+      res.json(buildAdminStatePayload());
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/admin/bot/select-channel', requireAdmin, async (req, res) => {
+    const jid = typeof req.body?.jid === 'string' ? req.body.jid.trim() : '';
+    if (!jid || !jid.endsWith('@newsletter')) {
+      res.status(400).json({ error: 'Selecione um canal válido (@newsletter).' });
+      return;
+    }
+    try {
+      await whatsappBot.selectParticipatingChannel(jid);
+      res.json(buildAdminStatePayload());
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.delete('/api/admin/channels/:jid', requireAdmin, (req, res) => {
+    const jid = typeof req.params?.jid === 'string' ? req.params.jid.trim() : '';
+    if (!jid || !jid.endsWith('@newsletter')) {
+      res.status(400).json({ error: 'ID de canal inválido.' });
+      return;
+    }
+    configStore.removeChannel(jid);
+    whatsappBot.emit('update', whatsappBot.getSnapshot());
+    res.json(buildAdminStatePayload());
+  });
+
   app.delete('/api/admin/bot/target-channel', requireAdmin, (_req, res) => {
     configStore.clearTargetChannel();
     whatsappBot.addLog('info', 'Canal do WhatsApp desvinculado da divulgação automática.');

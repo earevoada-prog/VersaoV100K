@@ -160,6 +160,7 @@ function createFakeSocket(options: {
   groups: Record<string, GroupMetadata>;
   inviteGroups?: Record<string, GroupMetadata>;
   newsletters?: Record<string, Record<string, unknown>>;
+  onQuery?: (node: { tag: string; attrs: Record<string, string>; content?: unknown }) => Promise<unknown>;
   onAcceptInvite?: (code: string) => Promise<string>;
   onParticipantsUpdate?: (
     jid: string,
@@ -190,6 +191,13 @@ function createFakeSocket(options: {
     ev: {
       on: () => {},
       off: () => {},
+    },
+    generateMessageTag: () => `TAG_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    query: async (node: { tag: string; attrs: Record<string, string>; content?: unknown }) => {
+      if (options.onQuery) {
+        return options.onQuery(node);
+      }
+      return { tag: 'iq', attrs: { type: 'result' }, content: [] };
     },
     groupMetadata: async (jid: string) => {
       const g = options.groups[jid];
@@ -1637,35 +1645,77 @@ async function main() {
     // =========================================================================
     // TEST 13: WhatsApp Channel (@newsletter) Sync, Permissions & Dual/Direct Delivery
     // =========================================================================
-    console.log('Running Test 13: WhatsApp Channel lookup, admin check, dual group+channel & channel-only delivery...');
+    console.log('Running Test 13: WhatsApp Channel auto-sync, lookup, admin check, 1-click select & dual/channel-only delivery...');
     const ownerChannelJid = '120363999000111222@newsletter';
+    const adminChannelJid = '120363999000555666@newsletter';
     const subscriberChannelJid = '120363999000333444@newsletter';
     const channelUploadOpts: Array<Record<string, unknown>> = [];
     const channelRelays: Array<{ jid: string; message: proto.IMessage }> = [];
+    let simulateMexFailure = false;
+
+    const ownerMetaPayload = {
+      id: ownerChannelJid,
+      thread_metadata: {
+        name: { text: 'As Figurinhas' },
+        subscribers_count: '1540',
+        invite: '0029VaOWNERCH123',
+      },
+      viewer_metadata: {
+        role: 'OWNER',
+      },
+    };
+    const adminMetaPayload = {
+      id: adminChannelJid,
+      thread_metadata: {
+        name: { text: 'Figurinhas Backup' },
+        subscribers_count: '320',
+        invite: '0029VaADMINCH789',
+      },
+      viewer_metadata: {
+        role: 'ADMIN',
+      },
+    };
+    const subscriberMetaPayload = {
+      id: subscriberChannelJid,
+      name: 'Canal Terceiro',
+      subscribers: 200,
+      invite: '0029VaSUBCH456',
+      viewer_metadata: {
+        role: 'SUBSCRIBER',
+      },
+    };
 
     const channelSock = createFakeSocket({
       groups: groupsMap,
       newsletters: {
-        [ownerChannelJid]: {
-          id: ownerChannelJid,
-          thread_metadata: {
-            name: { text: 'As Figurinhas' },
-            subscribers_count: '1540',
-            invite: '0029VaOWNERCH123',
-          },
-          viewer_metadata: {
-            role: 'OWNER',
-          },
-        },
-        [subscriberChannelJid]: {
-          id: subscriberChannelJid,
-          name: 'Canal Terceiro',
-          subscribers: 200,
-          invite: '0029VaSUBCH456',
-          viewer_metadata: {
-            role: 'SUBSCRIBER',
-          },
-        },
+        [ownerChannelJid]: ownerMetaPayload,
+        [adminChannelJid]: adminMetaPayload,
+        [subscriberChannelJid]: subscriberMetaPayload,
+      },
+      onQuery: async (node) => {
+        if (simulateMexFailure) {
+          throw new Error('MEX query temporarily unavailable');
+        }
+        if (node.attrs?.xmlns === 'w:mex') {
+          return {
+            tag: 'iq',
+            attrs: { id: node.attrs.id, type: 'result' },
+            content: [
+              {
+                tag: 'result',
+                content: Buffer.from(
+                  JSON.stringify({
+                    data: {
+                      xwa2_newsletter_subscribed: [subscriberMetaPayload, ownerMetaPayload],
+                    },
+                  }),
+                  'utf-8'
+                ),
+              },
+            ],
+          };
+        }
+        return { tag: 'iq', attrs: { type: 'result' }, content: [] };
       },
       onWaUpload: (opts) => {
         channelUploadOpts.push(opts);
@@ -1683,6 +1733,7 @@ async function main() {
       state: string;
       manualDisconnect: boolean;
       connectedUser: { id: string; name: string } | null;
+      knownNewsletterJids: Set<string>;
       recentSentOutputHashes: Map<string, number>;
       recentGroupSources: Map<string, number>;
       recentRequesterStickers: Map<string, number>;
@@ -1693,10 +1744,14 @@ async function main() {
     botChannelPriv.sock = channelSock;
     botChannelPriv.state = 'connected';
     botChannelPriv.connectedUser = { id: '5511999990000:1@s.whatsapp.net', name: 'Neitan' };
+    botChannelPriv.knownNewsletterJids.clear();
+    botChannelPriv.knownNewsletterJids.add(adminChannelJid);
     botChannelPriv.recentSentOutputHashes.clear();
     botChannelPriv.recentGroupSources.clear();
     botChannelPriv.recentRequesterStickers.clear();
     botChannelPriv.webIpCooldowns.clear();
+    configStore.setChannels([]);
+    configStore.clearTargetChannel();
 
     const prevChannelAdminPass = process.env.ADMIN_PASSCODE;
     process.env.ADMIN_PASSCODE = 'test_channel_pass_2026';
@@ -1713,6 +1768,75 @@ async function main() {
       });
       assert.equal(chLoginRes.status, 200);
       const { token: chToken } = (await chLoginRes.json()) as { token: string };
+
+      // 13-auto-sync: Sync all channels from connected account (MEX + knownNewsletterJids fallback)
+      const chListSyncRes = await fetch(`${chBaseUrl}/api/admin/bot/sync-channels`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${chToken}` },
+      });
+      assert.equal(chListSyncRes.status, 200);
+      const chListJson = (await chListSyncRes.json()) as {
+        config: {
+          channels: Array<{ jid: string; name: string; role: string | null; canPost: boolean }>;
+          targetChannelJid: string | null;
+        };
+      };
+      assert.equal(chListJson.config.channels.length, 3, 'Should discover MEX + history fallback channels');
+      assert.equal(chListJson.config.channels[0].jid, ownerChannelJid, 'OWNER channel must sort first');
+      assert.equal(chListJson.config.channels[1].jid, adminChannelJid, 'ADMIN channel must sort second');
+      assert.equal(chListJson.config.channels[2].jid, subscriberChannelJid, 'SUBSCRIBER channel must sort last');
+
+      // Reject 1-click selection of a SUBSCRIBER-only channel
+      const subSelectRes = await fetch(`${chBaseUrl}/api/admin/bot/select-channel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${chToken}`,
+        },
+        body: JSON.stringify({ jid: subscriberChannelJid }),
+      });
+      assert.equal(subSelectRes.status, 400, 'Selecting subscriber-only channel must fail');
+
+      // 1-click selection of OWNER channel without pasting any link
+      const ownerSelectRes = await fetch(`${chBaseUrl}/api/admin/bot/select-channel`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${chToken}`,
+        },
+        body: JSON.stringify({ jid: ownerChannelJid }),
+      });
+      assert.equal(ownerSelectRes.status, 200);
+      const ownerSelectJson = (await ownerSelectRes.json()) as {
+        config: { targetChannelJid: string; targetChannelName: string; targetChannelInviteLink: string };
+      };
+      assert.equal(ownerSelectJson.config.targetChannelJid, ownerChannelJid);
+      assert.equal(ownerSelectJson.config.targetChannelName, 'As Figurinhas');
+      assert.equal(ownerSelectJson.config.targetChannelInviteLink, 'https://whatsapp.com/channel/0029VaOWNERCH123');
+
+      // Delete subscriber channel from discovered list, then verify fallback sync works even if MEX fails
+      const deleteSubChRes = await fetch(
+        `${chBaseUrl}/api/admin/channels/${encodeURIComponent(subscriberChannelJid)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${chToken}` },
+        }
+      );
+      assert.equal(deleteSubChRes.status, 200);
+      assert.equal(
+        configStore.get().channels.some((c) => c.jid === subscriberChannelJid),
+        false,
+        'Deleted channel must be removed from stored list'
+      );
+
+      simulateMexFailure = true;
+      const fallbackSyncRes = await fetch(`${chBaseUrl}/api/admin/bot/sync-channels`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${chToken}` },
+      });
+      assert.equal(fallbackSyncRes.status, 200, 'Fallback channel sync must still succeed if MEX throws');
+      assert.equal(configStore.get().channels.length, 2);
+      simulateMexFailure = false;
 
       // 13a. Reject syncing a channel where bot is only SUBSCRIBER
       const subSyncRes = await fetch(`${chBaseUrl}/api/admin/bot/sync-channel-link`, {

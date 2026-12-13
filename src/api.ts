@@ -311,6 +311,31 @@ export async function verifyTargetChannel(token: string) {
   );
 }
 
+export async function syncWhatsAppChannels(token: string) {
+  return apiFetch<DashboardState>('/api/admin/bot/sync-channels', { method: 'POST' }, token);
+}
+
+export async function selectParticipatingChannel(token: string, jid: string) {
+  return apiFetch<DashboardState>(
+    '/api/admin/bot/select-channel',
+    {
+      method: 'POST',
+      body: JSON.stringify({ jid }),
+    },
+    token
+  );
+}
+
+export async function deleteChannel(token: string, jid: string) {
+  return apiFetch<DashboardState>(
+    `/api/admin/channels/${encodeURIComponent(jid)}`,
+    {
+      method: 'DELETE',
+    },
+    token
+  );
+}
+
 export async function clearTargetChannel(token: string) {
   return apiFetch<DashboardState>(
     '/api/admin/bot/target-channel',

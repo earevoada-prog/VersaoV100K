@@ -22,7 +22,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
-import { configStore, DEFAULT_WELCOME_MESSAGE, type StickerFraming } from './configStore.ts';
+import { configStore, DEFAULT_WELCOME_MESSAGE, type ChannelConfig, type StickerFraming } from './configStore.ts';
 import {
   createFastSignalKeyStore,
   createFastUserDevicesCache,
@@ -1105,6 +1105,7 @@ class WhatsAppBotManager extends EventEmitter {
     { jids: string[]; timer: NodeJS.Timeout; sock: WASocket }
   >();
   private recentWelcomedParticipants = new Map<string, number>();
+  private knownNewsletterJids = new Set<string>();
   private webJobs = new Map<string, PublicWebJobStatus>();
   private webIpCooldowns = new Map<string, number>();
   private processedWaMsgIds = new Map<string, number>();
@@ -2650,6 +2651,7 @@ class WhatsAppBotManager extends EventEmitter {
           setTimeout(() => {
             if (this.sock === sock && this.state === 'connected') {
               this.syncParticipatingGroups().catch(() => {});
+              this.syncParticipatingChannels().catch(() => {});
             }
           }, 2000).unref();
         }
@@ -2766,6 +2768,26 @@ class WhatsAppBotManager extends EventEmitter {
           markPromptReady();
 
           this.scheduleReconnect(delayMs);
+        }
+      });
+
+      sock.ev.on('messaging-history.set', ({ chats }) => {
+        if (this.sock !== sock) return;
+        for (const chat of chats || []) {
+          const jid = typeof chat?.id === 'string' ? chat.id.trim() : '';
+          if (jid.endsWith('@newsletter')) {
+            this.knownNewsletterJids.add(jid);
+          }
+        }
+      });
+
+      sock.ev.on('chats.upsert', (chats) => {
+        if (this.sock !== sock) return;
+        for (const chat of chats || []) {
+          const jid = typeof chat?.id === 'string' ? chat.id.trim() : '';
+          if (jid.endsWith('@newsletter')) {
+            this.knownNewsletterJids.add(jid);
+          }
         }
       });
 
@@ -3275,6 +3297,7 @@ class WhatsAppBotManager extends EventEmitter {
       );
     }
 
+    configStore.upsertChannel(preview);
     configStore.setTargetChannel(preview.jid, preview.name, preview.inviteLink || undefined);
     this.addLog(
       'success',
@@ -3311,6 +3334,7 @@ class WhatsAppBotManager extends EventEmitter {
       rawMeta,
       cfg.targetChannelInviteLink || undefined
     );
+    configStore.upsertChannel(verified);
     configStore.setTargetChannel(
       verified.jid,
       verified.name,
@@ -3325,6 +3349,212 @@ class WhatsAppBotManager extends EventEmitter {
     );
     this.emit('update', this.getSnapshot());
     return verified;
+  }
+
+  private extractWMexNewsletterList(res: unknown): unknown[] {
+    const root = res as { content?: unknown } | null;
+    const children = Array.isArray(root?.content) ? root.content : [];
+    const resultNode = children.find(
+      (c): c is { tag?: string; content?: unknown } =>
+        Boolean(c && typeof c === 'object' && (c as { tag?: unknown }).tag === 'result')
+    );
+    if (!resultNode?.content) return [];
+    const rawContent = resultNode.content;
+    const text =
+      typeof rawContent === 'string'
+        ? rawContent
+        : Buffer.isBuffer(rawContent)
+          ? rawContent.toString('utf-8')
+          : rawContent instanceof Uint8Array
+            ? Buffer.from(rawContent).toString('utf-8')
+            : '';
+    if (!text) return [];
+    const parsed = JSON.parse(text) as {
+      errors?: Array<{ message?: string }>;
+      data?: Record<string, unknown>;
+    };
+    if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+      return [];
+    }
+    const payload = parsed.data?.xwa2_newsletter_subscribed;
+    if (Array.isArray(payload)) return payload;
+    if (payload && typeof payload === 'object') {
+      const obj = payload as { edges?: Array<{ node?: unknown }>; nodes?: unknown[] };
+      if (Array.isArray(obj.nodes)) return obj.nodes;
+      if (Array.isArray(obj.edges)) return obj.edges.map((e) => e?.node).filter(Boolean);
+    }
+    return [];
+  }
+
+  async syncParticipatingChannels(): Promise<ChannelConfig[]> {
+    if (!this.sock || this.state !== 'connected') {
+      throw new Error('Conecte o WhatsApp primeiro antes de buscar os canais.');
+    }
+
+    const sockRef = this.sock;
+    const cfgBefore = configStore.get();
+    const existingByJid = new Map(cfgBefore.channels.map((c) => [c.jid, c]));
+    const discoveredByJid = new Map<string, ChannelConfig>();
+
+    if (typeof sockRef.query === 'function' && typeof sockRef.generateMessageTag === 'function') {
+      try {
+        const res = await Promise.race([
+          sockRef.query({
+            tag: 'iq',
+            attrs: {
+              id: sockRef.generateMessageTag(),
+              type: 'get',
+              to: 's.whatsapp.net',
+              xmlns: 'w:mex',
+            },
+            content: [
+              {
+                tag: 'query',
+                attrs: { query_id: '6388546374527196' },
+                content: Buffer.from(JSON.stringify({ variables: {} }), 'utf-8'),
+              },
+            ],
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Tempo limite ao listar canais.')), 10000)
+          ),
+        ]);
+        const items = this.extractWMexNewsletterList(res);
+        for (const item of items) {
+          try {
+            const parsed = parseNewsletterMetadataFields(item);
+            const prev = existingByJid.get(parsed.jid);
+            discoveredByJid.set(parsed.jid, {
+              ...parsed,
+              inviteLink: parsed.inviteLink || prev?.inviteLink || '',
+            });
+          } catch {
+            // Skip malformed newsletter item
+          }
+        }
+      } catch {
+        // Fallback below checks knownNewsletterJids and saved channels via newsletterMetadata
+      }
+    }
+
+    const fallbackJids = new Set<string>(this.knownNewsletterJids);
+    if (cfgBefore.targetChannelJid?.endsWith('@newsletter')) {
+      fallbackJids.add(cfgBefore.targetChannelJid);
+    }
+    for (const ch of cfgBefore.channels) {
+      if (ch.jid.endsWith('@newsletter')) {
+        fallbackJids.add(ch.jid);
+      }
+    }
+
+    if (typeof sockRef.newsletterMetadata === 'function') {
+      for (const jid of fallbackJids) {
+        if (discoveredByJid.has(jid)) continue;
+        try {
+          const rawMeta = await Promise.race([
+            sockRef.newsletterMetadata('jid', jid),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
+          ]);
+          if (rawMeta) {
+            const parsed = parseNewsletterMetadataFields(
+              rawMeta,
+              existingByJid.get(jid)?.inviteLink ||
+                (cfgBefore.targetChannelJid === jid ? cfgBefore.targetChannelInviteLink : undefined)
+            );
+            discoveredByJid.set(parsed.jid, parsed);
+          }
+        } catch {
+          // Ignore unreachable newsletter JID
+        }
+      }
+    }
+
+    const mergedMap = new Map<string, ChannelConfig>(existingByJid);
+    for (const [jid, ch] of discoveredByJid.entries()) {
+      const prev = mergedMap.get(jid);
+      mergedMap.set(jid, {
+        ...ch,
+        inviteLink:
+          ch.inviteLink ||
+          prev?.inviteLink ||
+          (cfgBefore.targetChannelJid === jid ? cfgBefore.targetChannelInviteLink : ''),
+      });
+    }
+
+    const roleWeight = (ch: ChannelConfig): number => {
+      if (!ch.canPost) return 3;
+      if (ch.role === 'OWNER') return 0;
+      if (ch.role === 'ADMIN') return 1;
+      return 2;
+    };
+
+    const sorted = Array.from(mergedMap.values()).sort((a, b) => {
+      const diff = roleWeight(a) - roleWeight(b);
+      if (diff !== 0) return diff;
+      if (b.subscribers !== a.subscribers) return b.subscribers - a.subscribers;
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+
+    const saved = configStore.setChannels(sorted);
+    const activeTargetJid = configStore.get().targetChannelJid;
+    if (activeTargetJid) {
+      const matchedTarget = saved.find((c) => c.jid === activeTargetJid);
+      if (matchedTarget) {
+        configStore.setTargetChannel(
+          matchedTarget.jid,
+          matchedTarget.name,
+          matchedTarget.inviteLink || undefined
+        );
+      }
+    }
+
+    this.addLog('info', `${saved.length} canal(is) sincronizado(s) com o painel.`);
+    this.emit('update', this.getSnapshot());
+    return saved;
+  }
+
+  async selectParticipatingChannel(jid: string): Promise<void> {
+    const cleanJid = String(jid || '').trim();
+    if (!cleanJid || !cleanJid.endsWith('@newsletter')) {
+      throw new Error('Selecione um canal válido (@newsletter).');
+    }
+
+    const cfg = configStore.get();
+    let selected: ChannelConfig | undefined = cfg.channels.find((c) => c.jid === cleanJid);
+
+    if (this.sock && this.state === 'connected' && typeof this.sock.newsletterMetadata === 'function') {
+      try {
+        const rawMeta = await this.sock.newsletterMetadata('jid', cleanJid);
+        if (rawMeta) {
+          selected = parseNewsletterMetadataFields(
+            rawMeta,
+            selected?.inviteLink ||
+              (cfg.targetChannelJid === cleanJid ? cfg.targetChannelInviteLink : undefined)
+          );
+        }
+      } catch {
+        // Fallback to cached channel entry if live query fails
+      }
+    }
+
+    if (!selected) {
+      throw new Error('Canal não encontrado. Clique em "Buscar canais da conta" ou cole o link do canal.');
+    }
+
+    if (!selected.canPost) {
+      throw new Error(
+        `A conta conectada não é administradora nem criadora do canal "${selected.name}" (apenas dono ou ADM do canal pode enviar figurinhas).`
+      );
+    }
+
+    configStore.upsertChannel(selected);
+    configStore.setTargetChannel(selected.jid, selected.name, selected.inviteLink || undefined);
+    this.addLog(
+      'success',
+      `Canal "${selected.name}" selecionado para divulgação automática de figurinhas.`,
+      selected.name
+    );
+    this.emit('update', this.getSnapshot());
   }
 
   private isPrivateDmJid(jid?: string | null): boolean {

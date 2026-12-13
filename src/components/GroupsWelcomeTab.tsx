@@ -21,12 +21,15 @@ import {
   clearTargetChannel,
   clearTargetGroup,
   clearWelcomeGroup,
+  deleteChannel,
   deleteGroup,
   lookupChannelByLink,
   lookupGroupByLink,
+  selectParticipatingChannel,
   selectWelcomeGroup,
   syncChannelByLink,
   syncWelcomeGroupByLink,
+  syncWhatsAppChannels,
   syncWhatsAppGroups,
   updateBotConfig,
   verifyTargetChannel,
@@ -146,6 +149,9 @@ export function GroupsWelcomeTab({
   const [syncingChannel, setSyncingChannel] = useState(false);
   const [verifyingChannel, setVerifyingChannel] = useState(false);
   const [togglingChannel, setTogglingChannel] = useState(false);
+  const [searchingAccountChannels, setSearchingAccountChannels] = useState(false);
+  const [selectingChannelJid, setSelectingChannelJid] = useState<string | null>(null);
+  const [channelFilter, setChannelFilter] = useState('');
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -532,10 +538,65 @@ export function GroupsWelcomeTab({
     }
   }
 
+  async function handleFetchAccountChannels() {
+    setSearchingAccountChannels(true);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const next = await syncWhatsAppChannels(adminToken);
+      onStateUpdate(next);
+      const count = (next.config.channels || []).length;
+      setFeedback(
+        count > 0
+          ? `Lista atualizada: ${count} canal(is) encontrado(s) nesta conta.`
+          : 'Nenhum canal encontrado automaticamente nesta conta. Você ainda pode colar o link do canal abaixo.'
+      );
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setSearchingAccountChannels(false);
+    }
+  }
+
+  async function handleSelectAccountChannel(jid: string) {
+    setSelectingChannelJid(jid);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const next = await selectParticipatingChannel(adminToken, jid);
+      setChannelPreview(null);
+      onStateUpdate(next);
+      setFeedback(
+        `Canal "${next.config.targetChannelName}" selecionado! As figurinhas serão divulgadas automaticamente nele.`
+      );
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setSelectingChannelJid(null);
+    }
+  }
+
+  async function handleDeleteAccountChannel(jid: string) {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      onStateUpdate(await deleteChannel(adminToken, jid));
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    }
+  }
+
   const filteredGroups = config.groups.filter((g) => {
     const q = groupFilter.trim().toLowerCase();
     if (!q) return true;
     return g.name.toLowerCase().includes(q) || g.jid.toLowerCase().includes(q);
+  });
+
+  const accountChannels = config.channels || [];
+  const filteredChannels = accountChannels.filter((ch) => {
+    const q = channelFilter.trim().toLowerCase();
+    if (!q) return true;
+    return ch.name.toLowerCase().includes(q) || ch.jid.toLowerCase().includes(q);
   });
 
   return (
@@ -1145,66 +1206,6 @@ export function GroupsWelcomeTab({
         </div>
 
         <div className="p-6 space-y-5">
-          <form onSubmit={handleSyncChannel} className="flex flex-col md:flex-row gap-3">
-            <input
-              type="text"
-              value={channelInput}
-              onChange={(e) => setChannelInput(e.target.value)}
-              placeholder="https://whatsapp.com/channel/SeuCanalAqui"
-              className="flex-1 min-w-0 px-3.5 py-2.5 text-sm font-mono bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-            />
-            <button
-              type="button"
-              onClick={handleLookupChannel}
-              disabled={!isConnected || searchingChannel || !channelInput.trim()}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#09090B] hover:bg-zinc-900 disabled:opacity-50 border border-zinc-800 text-zinc-200 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <Search className={`w-4 h-4 ${searchingChannel ? 'animate-pulse' : ''}`} />
-              {searchingChannel ? 'Buscando...' : 'Buscar canal'}
-            </button>
-            <button
-              type="submit"
-              disabled={!isConnected || syncingChannel || !channelInput.trim()}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className={`w-4 h-4 ${syncingChannel ? 'animate-spin' : ''}`} />
-              {syncingChannel ? 'Sincronizando...' : 'Sincronizar canal'}
-            </button>
-          </form>
-
-          {channelPreview && (
-            <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 flex flex-wrap items-center justify-between gap-4">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-zinc-400">
-                  Canal encontrado
-                </p>
-                <p className="text-sm font-semibold text-white mt-0.5 truncate">
-                  {channelPreview.name}
-                </p>
-                <p className="text-xs text-zinc-400 font-mono mt-0.5">
-                  {channelPreview.subscribers} seguidor(es) ·{' '}
-                  {channelPreview.canPost
-                    ? channelPreview.role === 'OWNER'
-                      ? 'Conta é dona do canal'
-                      : 'Conta é ADM do canal'
-                    : 'Sem permissão de ADM para publicar'}
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={syncingChannel || !channelPreview.canPost}
-                onClick={() => {
-                  const fakeEvt = { preventDefault() {} } as FormEvent;
-                  handleSyncChannel(fakeEvt);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Usar este canal
-              </button>
-            </div>
-          )}
-
           {config.targetChannelJid ? (
             <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-800/60 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1266,7 +1267,177 @@ export function GroupsWelcomeTab({
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 text-xs text-zinc-400">
-              Nenhum canal vinculado ainda. Cole o link do seu canal acima e clique em <strong className="text-zinc-200">Sincronizar canal</strong> para publicar as figurinhas lá também.
+              Nenhum canal vinculado ainda. Selecione um canal da lista abaixo ou cole o link do seu canal para publicar as figurinhas lá.
+            </div>
+          )}
+
+          {/* Connected Account Channels List */}
+          <div className="pt-3 border-t border-zinc-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-zinc-200">
+                  Canais da conta conectada
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Os canais sincronizados aparecem aqui automaticamente ao conectar seu WhatsApp. Clique em Selecionar para publicar figurinhas sem precisar colar link.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!isConnected || searchingAccountChannels}
+                onClick={handleFetchAccountChannels}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-white rounded-lg whitespace-nowrap shrink-0"
+              >
+                <Megaphone className={`w-3.5 h-3.5 ${searchingAccountChannels ? 'animate-pulse' : ''}`} />
+                {searchingAccountChannels ? 'Buscando canais...' : 'Buscar canais da conta'}
+              </button>
+            </div>
+
+            {accountChannels.length > 0 && (
+              <div className="space-y-2">
+                <input
+                  type="search"
+                  value={channelFilter}
+                  onChange={(e) => setChannelFilter(e.target.value)}
+                  placeholder="Filtrar canal pelo nome..."
+                  className="w-full px-3 py-2 text-xs bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+                />
+                <div className="divide-y divide-zinc-800 border border-zinc-800 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
+                  {filteredChannels.length === 0 ? (
+                    <p className="px-4 py-3 text-xs text-zinc-400 bg-[#09090B]">
+                      Nenhum canal encontrado para &ldquo;{channelFilter}&rdquo;.
+                    </p>
+                  ) : (
+                    filteredChannels.map((ch) => {
+                      const isSelected = config.targetChannelJid === ch.jid;
+                      const isSelectingThis = selectingChannelJid === ch.jid;
+                      const roleLabel =
+                        ch.role === 'OWNER'
+                          ? 'Dono'
+                          : ch.role === 'ADMIN'
+                            ? 'ADM'
+                            : ch.canPost
+                              ? 'Autorizado'
+                              : 'Seguidor';
+                      return (
+                        <div
+                          key={ch.jid}
+                          className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs bg-[#09090B]"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium text-zinc-100 truncate">{ch.name}</span>
+                              <span
+                                className={`font-semibold ${
+                                  ch.canPost ? 'text-blue-400' : 'text-zinc-500'
+                                }`}
+                              >
+                                {roleLabel}
+                              </span>
+                            </div>
+                            <p className="font-mono text-zinc-500 truncate mt-0.5">
+                              {ch.subscribers} seguidor(es) · {ch.jid}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isSelected ? (
+                              <span className="text-xs font-semibold text-emerald-400">
+                                Selecionado
+                              </span>
+                            ) : ch.canPost ? (
+                              <button
+                                type="button"
+                                disabled={isSelectingThis}
+                                onClick={() => handleSelectAccountChannel(ch.jid)}
+                                className="px-2.5 py-1 text-xs font-semibold bg-blue-500/15 hover:bg-blue-500/25 disabled:opacity-50 text-blue-300 border border-blue-500/30 rounded-md whitespace-nowrap"
+                              >
+                                {isSelectingThis ? 'Selecionando...' : 'Selecionar'}
+                              </button>
+                            ) : (
+                              <span className="text-xs text-zinc-500 whitespace-nowrap">
+                                Somente seguidor
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              aria-label={`Remover ${ch.name}`}
+                              onClick={() => handleDeleteAccountChannel(ch.jid)}
+                              className="p-1 text-zinc-500 hover:text-red-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <form onSubmit={handleSyncChannel} className="pt-3 border-t border-zinc-800 space-y-2">
+            <p className="text-xs font-medium text-zinc-300">
+              Ou vincule manualmente pelo link / ID do canal
+            </p>
+            <div className="flex flex-col md:flex-row gap-3">
+              <input
+                type="text"
+                value={channelInput}
+                onChange={(e) => setChannelInput(e.target.value)}
+                placeholder="https://whatsapp.com/channel/SeuCanalAqui"
+                className="flex-1 min-w-0 px-3.5 py-2.5 text-sm font-mono bg-[#09090B] border border-zinc-800 rounded-lg text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+              />
+              <button
+                type="button"
+                onClick={handleLookupChannel}
+                disabled={!isConnected || searchingChannel || !channelInput.trim()}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#09090B] hover:bg-zinc-900 disabled:opacity-50 border border-zinc-800 text-zinc-200 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Search className={`w-4 h-4 ${searchingChannel ? 'animate-pulse' : ''}`} />
+                {searchingChannel ? 'Buscando...' : 'Buscar canal'}
+              </button>
+              <button
+                type="submit"
+                disabled={!isConnected || syncingChannel || !channelInput.trim()}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className={`w-4 h-4 ${syncingChannel ? 'animate-spin' : ''}`} />
+                {syncingChannel ? 'Sincronizando...' : 'Sincronizar canal'}
+              </button>
+            </div>
+          </form>
+
+          {channelPreview && (
+            <div className="p-4 rounded-xl bg-[#09090B] border border-zinc-800 flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-400">
+                  Canal encontrado
+                </p>
+                <p className="text-sm font-semibold text-white mt-0.5 truncate">
+                  {channelPreview.name}
+                </p>
+                <p className="text-xs text-zinc-400 font-mono mt-0.5">
+                  {channelPreview.subscribers} seguidor(es) ·{' '}
+                  {channelPreview.canPost
+                    ? channelPreview.role === 'OWNER'
+                      ? 'Conta é dona do canal'
+                      : 'Conta é ADM do canal'
+                    : 'Sem permissão de ADM para publicar'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={syncingChannel || !channelPreview.canPost}
+                onClick={() => {
+                  const fakeEvt = { preventDefault() {} } as FormEvent;
+                  handleSyncChannel(fakeEvt);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Usar este canal
+              </button>
             </div>
           )}
 

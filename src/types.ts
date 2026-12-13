@@ -13,6 +13,15 @@ export interface GroupConfig {
   lastActiveAt: string;
 }
 
+export interface ChannelConfig {
+  jid: string;
+  name: string;
+  subscribers: number;
+  role: string | null;
+  canPost: boolean;
+  inviteLink: string;
+}
+
 export interface CommandConfig {
   audioSticker: string[];
   sticker: string[];
@@ -77,6 +86,7 @@ export interface BotConfig {
   commands: CommandConfig;
   optimization: OptimizationConfig;
   groups: GroupConfig[];
+  channels: ChannelConfig[];
   stats: BotStats;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
