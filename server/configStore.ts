@@ -74,8 +74,6 @@ export interface BotConfig {
   targetChannelName: string;
   targetChannelInviteLink: string;
   channelBroadcastEnabled: boolean;
-  moderationEnabled: boolean;
-  moderationSensitivity: 'normal' | 'rigorosa';
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
@@ -128,8 +126,6 @@ export const DEFAULT_CONFIG: BotConfig = {
   targetChannelName: 'Figurinha Com Som',
   targetChannelInviteLink: 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
   channelBroadcastEnabled: true,
-  moderationEnabled: true,
-  moderationSensitivity: 'rigorosa',
   clearPrivateChatsOnMessage: false,
   autoRegisterGroups: false,
   welcomeEnabled: true,
@@ -343,9 +339,6 @@ export class ConfigStore {
             : DEFAULT_CONFIG.targetChannelInviteLink,
       channelBroadcastEnabled:
         typeof parsed.channelBroadcastEnabled === 'boolean' ? parsed.channelBroadcastEnabled : true,
-      moderationEnabled:
-        typeof parsed.moderationEnabled === 'boolean' ? parsed.moderationEnabled : true,
-      moderationSensitivity: parsed.moderationSensitivity === 'normal' ? 'normal' : 'rigorosa',
       clearPrivateChatsOnMessage: Boolean(parsed.clearPrivateChatsOnMessage ?? false),
       autoRegisterGroups: parsed.autoRegisterGroups ?? DEFAULT_CONFIG.autoRegisterGroups,
       welcomeEnabled:
@@ -403,7 +396,7 @@ export class ConfigStore {
           targetMaxKb: 495,
           fps: 10,
           audioBitrateKbps: 48,
-          maxConcurrentJobs: 1, // 512MB free tier: parallel jobs + moderation model OOM-killed the instance
+          maxConcurrentJobs: 1, // 512MB free tier: parallel jobs OOM-killed the instance
         maxQueueSize: Math.min(
           200,
           Math.max(1, Number(rawOpt.maxQueueSize) || DEFAULT_CONFIG.optimization.maxQueueSize)
@@ -570,14 +563,6 @@ export class ConfigStore {
         typeof patch.channelBroadcastEnabled === 'boolean'
           ? patch.channelBroadcastEnabled
           : this.config.channelBroadcastEnabled,
-      moderationEnabled:
-        typeof patch.moderationEnabled === 'boolean'
-          ? patch.moderationEnabled
-          : this.config.moderationEnabled,
-      moderationSensitivity:
-        patch.moderationSensitivity === 'normal' || patch.moderationSensitivity === 'rigorosa'
-          ? patch.moderationSensitivity
-          : this.config.moderationSensitivity,
       clearPrivateChatsOnMessage:
         typeof patch.clearPrivateChatsOnMessage === 'boolean'
           ? patch.clearPrivateChatsOnMessage
@@ -653,7 +638,7 @@ export class ConfigStore {
     merged.optimization.fps = 10;
     merged.optimization.audioBitrateKbps = 48;
     // Forced to 1: on the 512MB free tier, parallel sticker jobs plus the
-    // local moderation model exceeded memory and the instance was killed.
+    // parallel encoding exceeded memory and the instance was killed.
     merged.optimization.maxConcurrentJobs = 1;
     merged.optimization.maxQueueSize = Math.max(
       1,

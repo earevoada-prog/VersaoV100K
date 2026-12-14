@@ -74,8 +74,6 @@ export interface BotConfig {
   targetChannelName: string;
   targetChannelInviteLink: string;
   channelBroadcastEnabled: boolean;
-  moderationEnabled: boolean;
-  moderationSensitivity: 'normal' | 'rigorosa';
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
