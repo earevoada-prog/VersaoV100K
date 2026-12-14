@@ -13,7 +13,13 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { fetchPublicJob, submitPublicSticker, submitUploadedSticker } from '../api';
+import {
+  fetchPublicJob,
+  redeemAccessCode,
+  submitPublicSticker,
+  submitUploadedSticker,
+  verifyAccessToken,
+} from '../api';
 import type { PublicDashboardState, PublicWebJobStatus } from '../types';
 
 interface PublicHomeProps {
@@ -152,6 +158,32 @@ export function PublicHome({
     }
   });
   const [trackedJob, setTrackedJob] = useState<PublicWebJobStatus | null>(null);
+  const [accessState, setAccessState] = useState<'checking' | 'locked' | 'granted'>('checking');
+  const [accessCodeInput, setAccessCodeInput] = useState('');
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [redeeming, setRedeeming] = useState(false);
+
+  useEffect(() => {
+    verifyAccessToken().then((result) => {
+      setAccessState(result ? 'granted' : 'locked');
+    });
+  }, []);
+
+  async function handleRedeemAccess(e: FormEvent) {
+    e.preventDefault();
+    if (!accessCodeInput.trim() || redeeming) return;
+    setRedeeming(true);
+    setAccessError(null);
+    try {
+      await redeemAccessCode(accessCodeInput.trim());
+      setAccessState('granted');
+      setAccessCodeInput('');
+    } catch (err) {
+      setAccessError((err as Error).message || 'Código inválido.');
+    } finally {
+      setRedeeming(false);
+    }
+  }
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
@@ -586,6 +618,50 @@ export function PublicHome({
             )}
           </div>
 
+          {accessState !== 'granted' ? (
+            <form
+              onSubmit={handleRedeemAccess}
+              className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+            >
+              <div className="space-y-2 text-center">
+                <h2 className="text-base font-semibold text-white">Acesso por código</h2>
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Pra fazer figurinhas, você precisa de um código de acesso. Peça o seu ao
+                  administrador.
+                </p>
+                <p className="text-xs text-amber-300/90 leading-relaxed">
+                  A cada atualização do bot, os códigos antigos param de funcionar e é preciso
+                  pedir um código novo.
+                </p>
+              </div>
+              <input
+                type="text"
+                value={accessCodeInput}
+                onChange={(e) => setAccessCodeInput(e.target.value.toUpperCase())}
+                placeholder="Digite seu código (ex: ABCD-1234)"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+                className="w-full bg-[#09090B] border border-zinc-800 rounded-xl px-4 py-3 text-center text-sm tracking-widest text-white placeholder:text-zinc-600 placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+              />
+              {accessError && (
+                <p className="text-xs text-red-300 text-center leading-relaxed">{accessError}</p>
+              )}
+              <button
+                type="submit"
+                disabled={redeeming || accessState === 'checking' || !accessCodeInput.trim()}
+                className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-sm font-semibold text-white transition-colors inline-flex items-center justify-center gap-2"
+              >
+                {redeeming || accessState === 'checking' ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : null}
+                {accessState === 'checking' ? 'Verificando acesso...' : 'Liberar acesso'}
+              </button>
+              <p className="text-[11px] text-zinc-500 text-center leading-relaxed">
+                Cada código só pode ser resgatado uma vez, em um único aparelho.
+              </p>
+            </form>
+          ) : (
           <form
             onSubmit={handleSubmit}
             className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
@@ -882,6 +958,7 @@ export function PublicHome({
               </div>
             )}
           </form>
+          )}
         </div>
       </main>
 

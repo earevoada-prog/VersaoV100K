@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Cpu,
+  KeyRound,
   LogOut,
   PauseCircle,
   Play,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { exportSessionBackup, restoreSessionBackup, updateBotConfig } from '../api';
 import type { DashboardState } from '../types';
+import { AccessCodesTab } from './AccessCodesTab';
 import { CommandsTab } from './CommandsTab';
 import {
   ConnectionTab,
@@ -27,11 +29,12 @@ import { ErrorsTab } from './ErrorsTab';
 import { GroupsWelcomeTab } from './GroupsWelcomeTab';
 import { RenderOptTab } from './RenderOptTab';
 
-export type AdminTabId = 'connection' | 'groups' | 'commands' | 'errors' | 'render';
+export type AdminTabId = 'connection' | 'groups' | 'access' | 'commands' | 'errors' | 'render';
 
 const NAV_ITEMS: Array<{ id: AdminTabId; label: string; icon: typeof QrCode }> = [
   { id: 'connection', label: 'Conexão e Fila', icon: QrCode },
   { id: 'groups', label: 'Site, Canal e Boas-vindas', icon: Users },
+  { id: 'access', label: 'Códigos de Acesso', icon: KeyRound },
   { id: 'commands', label: 'Comandos e Senha', icon: Terminal },
   { id: 'errors', label: 'Erros', icon: AlertTriangle },
   { id: 'render', label: 'Anti-Ban e Render 24/7', icon: Cpu },
@@ -352,6 +355,7 @@ export default function AdminStudio({
               onStateUpdate={onStateUpdate}
             />
           )}
+          {activeTab === 'access' && <AccessCodesTab adminToken={adminToken} />}
           {activeTab === 'commands' && (
             <CommandsTab
               adminToken={adminToken}

@@ -40,6 +40,87 @@ export async function fetchPublicState() {
   return apiFetch<PublicDashboardState>('/api/public/state');
 }
 
+const ACCESS_TOKEN_KEY = 'zapsticker_access_token';
+
+export function getAccessToken(): string | null {
+  try {
+    return localStorage.getItem(ACCESS_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAccessToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(ACCESS_TOKEN_KEY, token);
+    else localStorage.removeItem(ACCESS_TOKEN_KEY);
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export async function redeemAccessCode(code: string) {
+  const result = await apiFetch<{ ok: boolean; token: string; phone: string; name: string }>(
+    '/api/public/access/redeem',
+    { method: 'POST', body: JSON.stringify({ code }) }
+  );
+  setAccessToken(result.token);
+  return result;
+}
+
+export async function verifyAccessToken() {
+  const token = getAccessToken();
+  if (!token) return null;
+  try {
+    return await apiFetch<{ ok: boolean; phone: string; name: string }>('/api/public/access/verify', {
+      headers: { 'x-access-token': token },
+    });
+  } catch {
+    setAccessToken(null);
+    return null;
+  }
+}
+
+export interface AccessCodeView {
+  id: string;
+  phone: string;
+  name: string;
+  createdAt: string;
+  redeemedAt: string | null;
+  revoked: boolean;
+  lastUsedAt: string | null;
+  stickersCount: number;
+  status: 'aguardando_resgate' | 'ativo' | 'revogado';
+}
+
+export async function fetchAccessCodes(adminToken: string) {
+  return apiFetch<{ codes: AccessCodeView[] }>('/api/admin/access-codes', {}, adminToken);
+}
+
+export async function createAccessCode(adminToken: string, phone: string, name: string) {
+  return apiFetch<{ code: string; record: AccessCodeView; codes: AccessCodeView[] }>(
+    '/api/admin/access-codes',
+    { method: 'POST', body: JSON.stringify({ phone, name }) },
+    adminToken
+  );
+}
+
+export async function revokeAccessCode(adminToken: string, id: string) {
+  return apiFetch<{ codes: AccessCodeView[] }>(
+    `/api/admin/access-codes/${encodeURIComponent(id)}/revoke`,
+    { method: 'POST' },
+    adminToken
+  );
+}
+
+export async function deleteAccessCode(adminToken: string, id: string) {
+  return apiFetch<{ codes: AccessCodeView[] }>(
+    `/api/admin/access-codes/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    adminToken
+  );
+}
+
 export async function submitPublicSticker(payload: {
   url: string;
   withAudio: boolean;
@@ -47,6 +128,7 @@ export async function submitPublicSticker(payload: {
 }) {
   return apiFetch<{ job: PublicWebJobStatus; state: PublicDashboardState }>('/api/public/stickers', {
     method: 'POST',
+    headers: { 'x-access-token': getAccessToken() || '' },
     body: JSON.stringify(payload),
   });
 }
@@ -67,6 +149,7 @@ export function submitUploadedSticker(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/public/stickers/upload');
+    xhr.setRequestHeader('x-access-token', getAccessToken() || '');
     xhr.timeout = 90000;
 
     xhr.upload.onprogress = (ev) => {
