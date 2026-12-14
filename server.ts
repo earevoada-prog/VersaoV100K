@@ -16,7 +16,6 @@ import {
   requireAdmin,
   verifyAdminPasscode,
 } from './server/adminAuth.ts';
-import { accessCodeStore } from './server/accessCodes.ts';
 import { configStore, type BotConfig } from './server/configStore.ts';
 import { resolveSafeTempPath, validateUploadedMediaFile } from './server/security.ts';
 import { stickerJobQueue } from './server/stickerEngine.ts';
@@ -195,37 +194,11 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json(job);
   });
 
-  app.post('/api/public/access/redeem', (req, res) => {
-    try {
-      const result = accessCodeStore.redeem(
-        typeof req.body?.code === 'string' ? req.body.code : ''
-      );
-      res.json({ ok: true, token: result.token, phone: result.phone, name: result.name });
-    } catch (err) {
-      res.status(401).json({ error: (err as Error).message || 'Código inválido.' });
-    }
-  });
-
-  app.get('/api/public/access/verify', (req, res) => {
-    const record = accessCodeStore.verifyToken(req.header('x-access-token'));
-    if (!record) {
-      res.status(401).json({ ok: false, error: 'Acesso não liberado. Resgate um código.' });
-      return;
-    }
-    res.json({ ok: true, phone: record.phone, name: record.name });
-  });
-
   app.post('/api/public/stickers', (req, res) => {
-    const access = accessCodeStore.verifyToken(req.header('x-access-token'));
-    if (!access) {
-      res.status(401).json({
-        error: 'Acesso não liberado. Resgate um código de acesso para fazer figurinhas.',
-      });
-      return;
-    }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     const withAudio = true;
-    const requesterName = access.name || access.phone;
+    const requesterName =
+      typeof req.body?.requesterName === 'string' ? req.body.requesterName.trim() : undefined;
 
     if (!url) {
       res.status(400).json({ error: 'Cole o link do Instagram, TikTok ou X (Twitter).' });
@@ -239,7 +212,6 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         requesterName,
         clientIp: req.ip || 'public',
       });
-      accessCodeStore.registerUse(access);
       res.status(202).json({
         job,
         state: buildPublicStatePayload(),
@@ -268,13 +240,6 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   }
 
   app.post('/api/public/stickers/upload', (req, res) => {
-    const access = accessCodeStore.verifyToken(req.header('x-access-token'));
-    if (!access) {
-      res.status(401).json({
-        error: 'Acesso não liberado. Resgate um código de acesso para fazer figurinhas.',
-      });
-      return;
-    }
     uploadMedia.single('media')(req, res, async (uploadErr: unknown) => {
       if (uploadErr) {
         if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
@@ -308,7 +273,8 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
 
         const withAudio = true;
 
-        const requesterName = access.name || access.phone;
+        const requesterName =
+      typeof req.body?.requesterName === 'string' ? req.body.requesterName.trim() : undefined;
 
         const job = whatsappBot.submitUploadedStickerJob({
           filePath: uploadedFile.path,
@@ -321,8 +287,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
           clientIp: req.ip || 'public',
         });
         handoffSucceeded = true;
-        accessCodeStore.registerUse(access);
-
+  
         res.status(202).json({
           job,
           state: buildPublicStatePayload(),
@@ -400,38 +365,6 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
 
   app.get('/api/admin/state', requireAdmin, (_req, res) => {
     res.json(buildAdminStatePayload());
-  });
-
-  app.get('/api/admin/access-codes', requireAdmin, (_req, res) => {
-    res.json({ codes: accessCodeStore.list() });
-  });
-
-  app.post('/api/admin/access-codes', requireAdmin, (req, res) => {
-    try {
-      const created = accessCodeStore.create(
-        typeof req.body?.phone === 'string' ? req.body.phone : '',
-        typeof req.body?.name === 'string' ? req.body.name : ''
-      );
-      res.status(201).json({ code: created.code, record: created.record, codes: accessCodeStore.list() });
-    } catch (err) {
-      res.status(400).json({ error: (err as Error).message || 'Não foi possível gerar o código.' });
-    }
-  });
-
-  app.post('/api/admin/access-codes/:id/revoke', requireAdmin, (req, res) => {
-    if (!accessCodeStore.revoke(String(req.params.id || ''))) {
-      res.status(404).json({ error: 'Código não encontrado.' });
-      return;
-    }
-    res.json({ codes: accessCodeStore.list() });
-  });
-
-  app.delete('/api/admin/access-codes/:id', requireAdmin, (req, res) => {
-    if (!accessCodeStore.remove(String(req.params.id || ''))) {
-      res.status(404).json({ error: 'Código não encontrado.' });
-      return;
-    }
-    res.json({ codes: accessCodeStore.list() });
   });
 
   app.delete('/api/admin/errors', requireAdmin, (_req, res) => {
