@@ -151,7 +151,7 @@ export const DEFAULT_CONFIG: BotConfig = {
     targetMaxKb: 495,
     fps: 10,
     audioBitrateKbps: 48,
-    maxConcurrentJobs: 2,
+    maxConcurrentJobs: 1,
     maxQueueSize: 15,
     cooldownSec: 3,
     maxDownloadMb: 50,
@@ -403,7 +403,7 @@ export class ConfigStore {
           targetMaxKb: 495,
           fps: 10,
           audioBitrateKbps: 48,
-          maxConcurrentJobs: Math.min(3, Math.max(1, Number(rawOpt.maxConcurrentJobs) || 2)),
+          maxConcurrentJobs: 1, // 512MB free tier: parallel jobs + moderation model OOM-killed the instance
         maxQueueSize: Math.min(
           200,
           Math.max(1, Number(rawOpt.maxQueueSize) || DEFAULT_CONFIG.optimization.maxQueueSize)
@@ -652,10 +652,9 @@ export class ConfigStore {
     merged.optimization.targetMaxKb = 495;
     merged.optimization.fps = 10;
     merged.optimization.audioBitrateKbps = 48;
-    merged.optimization.maxConcurrentJobs = Math.max(
-      1,
-      Math.min(3, Number(merged.optimization.maxConcurrentJobs) || 2)
-    );
+    // Forced to 1: on the 512MB free tier, parallel sticker jobs plus the
+    // local moderation model exceeded memory and the instance was killed.
+    merged.optimization.maxConcurrentJobs = 1;
     merged.optimization.maxQueueSize = Math.max(
       1,
       Math.min(200, Number(merged.optimization.maxQueueSize) || 15)

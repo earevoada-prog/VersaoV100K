@@ -37,7 +37,7 @@ const DATA_DIR = path.resolve(process.cwd(), 'data');
 const AUTH_DIR = path.join(DATA_DIR, 'auth_info');
 const ERRORS_PATH = path.join(DATA_DIR, 'errors.json');
 const TMP_DIR = path.resolve(process.cwd(), 'tmp');
-const ATTEMPT_WATCHDOG_MS = 90000;
+const ATTEMPT_WATCHDOG_MS = 150000;
 const REQUESTER_DEDUP_TTL_MS = 5 * 60 * 1000;
 const GROUP_SOURCE_DEDUP_TTL_MS = 10 * 60 * 1000;
 const OUTPUT_HASH_DEDUP_TTL_MS = 10 * 60 * 1000;
@@ -2016,7 +2016,7 @@ class WhatsAppBotManager extends EventEmitter {
       stats.avgSendMs > 0 ? Math.min(4000, Math.max(800, stats.avgSendMs)) : 1400;
     const gateDelay = optimization.globalLimitEnabled ? (optimization.globalMinSendDelayMs ?? 800) : 0;
     const perJobMs = dlMs + encMs + sendMs + gateDelay;
-    const workers = Math.max(1, Math.min(3, optimization.maxConcurrentJobs || 2));
+    const workers = 1; // serial jobs: see configStore maxConcurrentJobs note
 
     let baseMs = perJobMs;
     if (stage === 'queued') {
@@ -5473,7 +5473,7 @@ class WhatsAppBotManager extends EventEmitter {
 
   private pumpQueue(): void {
     const cfg = configStore.get();
-    const maxWorkers = Math.max(1, Math.min(3, cfg.optimization.maxConcurrentJobs || 2));
+    const maxWorkers = 1; // serial jobs: see configStore maxConcurrentJobs note
 
     while (this.activeWorkers < maxWorkers) {
       const nextJob = this.requestQueue.find((j) => j.status === 'queued');

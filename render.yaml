@@ -10,7 +10,7 @@ services:
       - key: PORT
         value: "3000"
       - key: NODE_OPTIONS
-        value: "--max-old-space-size=384"
+        value: "--max-old-space-size=256"
       - key: WHATSAPP_SESSION_B64
         sync: false
       - key: COBALT_API_URL

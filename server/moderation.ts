@@ -92,6 +92,9 @@ async function getSession(): Promise<{ ort: OrtModule; session: import('onnxrunt
       intraOpNumThreads: 1,
       interOpNumThreads: 1,
       graphOptimizationLevel: 'all',
+      // Keep native memory low on the 512MB free tier.
+      enableCpuMemArena: false,
+      enableMemPattern: false,
     }).catch((err) => {
       sessionPromise = null;
       sessionFailedAt = Date.now();
@@ -169,7 +172,24 @@ function rawToTensorData(raw: Buffer): Float32Array {
  * (the bot treats that as fail-closed so nothing reaches the channel
  * unverified).
  */
-export async function moderateVideoFile(
+// Serialize moderation so parallel jobs never run inference (and hold frame
+// buffers) at the same time.
+let moderationQueue: Promise<unknown> = Promise.resolve();
+
+export function moderateVideoFile(
+  inputPath: string,
+  sensitivity: ModerationSensitivity = 'rigorosa',
+  signal?: AbortSignal
+): Promise<ModerationResult> {
+  const run = moderationQueue.then(
+    () => moderateVideoFileInner(inputPath, sensitivity, signal),
+    () => moderateVideoFileInner(inputPath, sensitivity, signal)
+  );
+  moderationQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function moderateVideoFileInner(
   inputPath: string,
   sensitivity: ModerationSensitivity = 'rigorosa',
   signal?: AbortSignal
