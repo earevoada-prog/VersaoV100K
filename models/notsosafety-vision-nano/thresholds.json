@@ -1,0 +1,144 @@
+{
+  "release": "s1-v3-nano-convnext",
+  "version": "v0.9-preview",
+  "model": "NotSoCompany/notsosafety-vision-nano",
+  "borderline": [
+    "sexual/suggestive",
+    "nudity/buttocks",
+    "animal/genitalia",
+    "sexual/toys"
+  ],
+  "nsfw_rule": {
+    "mode": "style",
+    "score": "max over explicit sexual/ labels",
+    "labels": [
+      "sexual/explicit"
+    ],
+    "fpr": 0.01,
+    "style_label": "medium/photo",
+    "style_cut": 0.5,
+    "pooled": 0.917445957660675,
+    "groups": {
+      "photo": {
+        "threshold": 0.5386502146720886,
+        "fitted_on_own_group": true,
+        "n_safe": 6769,
+        "n_nsfw": 317,
+        "recall": 0.9211356466876972,
+        "fpr": 0.009898064706751367
+      },
+      "drawn": {
+        "threshold": 0.9492712616920471,
+        "fitted_on_own_group": true,
+        "n_safe": 7953,
+        "n_nsfw": 4895,
+        "recall": 0.5671092951991829,
+        "fpr": 0.009681881051175657
+      }
+    },
+    "photo": 0.5386502146720886,
+    "drawn": 0.9492712616920471
+  },
+  "nsfw_profiles": {
+    "gate": {
+      "mode": "style",
+      "score": "max over explicit sexual/ labels",
+      "labels": [
+        "sexual/explicit"
+      ],
+      "fpr": 0.03,
+      "style_label": "medium/photo",
+      "style_cut": 0.5,
+      "pooled": 0.7815093994140625,
+      "groups": {
+        "photo": {
+          "threshold": 0.11063820123672485,
+          "fitted_on_own_group": true,
+          "n_safe": 6769,
+          "n_nsfw": 317,
+          "recall": 0.9652996845425867,
+          "fpr": 0.02998965873836608
+        },
+        "drawn": {
+          "threshold": 0.8651705384254456,
+          "fitted_on_own_group": true,
+          "n_safe": 7953,
+          "n_nsfw": 4895,
+          "recall": 0.7299284984678243,
+          "fpr": 0.02929712058342764
+        }
+      },
+      "photo": 0.11063820123672485,
+      "drawn": 0.8651705384254456
+    },
+    "block": {
+      "mode": "style",
+      "score": "max over explicit sexual/ labels",
+      "labels": [
+        "sexual/explicit"
+      ],
+      "fpr": 0.01,
+      "style_label": "medium/photo",
+      "style_cut": 0.5,
+      "pooled": 0.917445957660675,
+      "groups": {
+        "photo": {
+          "threshold": 0.5386502146720886,
+          "fitted_on_own_group": true,
+          "n_safe": 6769,
+          "n_nsfw": 317,
+          "recall": 0.9211356466876972,
+          "fpr": 0.009898064706751367
+        },
+        "drawn": {
+          "threshold": 0.9492712616920471,
+          "fitted_on_own_group": true,
+          "n_safe": 7953,
+          "n_nsfw": 4895,
+          "recall": 0.5671092951991829,
+          "fpr": 0.009681881051175657
+        }
+      },
+      "photo": 0.5386502146720886,
+      "drawn": 0.9492712616920471
+    },
+    "strict": {
+      "mode": "style",
+      "score": "max over explicit sexual/ labels",
+      "labels": [
+        "sexual/explicit"
+      ],
+      "fpr": 0.001,
+      "style_label": "medium/photo",
+      "style_cut": 0.5,
+      "pooled": 0.9804491996765137,
+      "groups": {
+        "photo": {
+          "threshold": 0.9506105184555054,
+          "fitted_on_own_group": true,
+          "n_safe": 6769,
+          "n_nsfw": 317,
+          "recall": 0.7760252365930599,
+          "fpr": 0.0008863938543359433
+        },
+        "drawn": {
+          "threshold": 0.9843315482139587,
+          "fitted_on_own_group": true,
+          "n_safe": 7953,
+          "n_nsfw": 4895,
+          "recall": 0.31828396322778346,
+          "fpr": 0.0007544322897019992
+        }
+      },
+      "photo": 0.9506105184555054,
+      "drawn": 0.9843315482139587
+    }
+  },
+  "thresholds_at_1pct_fpr": {
+    "sexual/explicit": 0.9492712616920471,
+    "violence/gore": 0.7322657704353333,
+    "sexual/suggestive": 0.9406605362892151,
+    "medium/photo": 0.33500614762306213
+  },
+  "notes": "Preview release (ConvNeXt-Femto 4-target; passes 3 of 5 ship gates: misses HAM10000 skin benchmark 6.50% vs 3.0% and light-skin FNR gap 6.45% vs 2.0%). Explicit NSFW decisions use style_cut on medium/photo (>= 0.5) over sexual/explicit. violence/gore (0.7323) checked against 202 safety-labeled skin/medical val images (val_skin fit 0.6456, stricter kept)."
+}

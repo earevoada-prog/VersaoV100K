@@ -74,6 +74,8 @@ export interface BotConfig {
   targetChannelName: string;
   targetChannelInviteLink: string;
   channelBroadcastEnabled: boolean;
+  moderationEnabled: boolean;
+  moderationSensitivity: 'normal' | 'rigorosa';
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
@@ -122,19 +124,21 @@ export const DEFAULT_CONFIG: BotConfig = {
   targetGroupJid: null,
   targetGroupName: '',
   targetGroupInviteLink: '',
-  targetChannelJid: null,
-  targetChannelName: '',
-  targetChannelInviteLink: '',
+  targetChannelJid: '120363431730528299@newsletter',
+  targetChannelName: 'Figurinha Com Som',
+  targetChannelInviteLink: 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
   channelBroadcastEnabled: true,
+  moderationEnabled: true,
+  moderationSensitivity: 'rigorosa',
   clearPrivateChatsOnMessage: false,
   autoRegisterGroups: false,
-  welcomeEnabled: false,
-  welcomeGroupJid: null,
-  welcomeGroupName: '',
-  welcomeGroupInviteLink: '',
+  welcomeEnabled: true,
+  welcomeGroupJid: '120363429927482362@g.us',
+  welcomeGroupName: 'Figurinhas com Áudio',
+  welcomeGroupInviteLink: 'https://chat.whatsapp.com/Eq2gybtUt3L8YqYWeXV7EN',
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
-  welcomeBotLink: '',
-  welcomeChannelLink: '',
+  welcomeBotLink: 'https://facasuafigurinhasom.onrender.com',
+  welcomeChannelLink: 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
   commands: {
     audioSticker: ['som', 'a', 'audio'],
     sticker: ['fig', 'f', 's', 'video'],
@@ -157,8 +161,26 @@ export const DEFAULT_CONFIG: BotConfig = {
     globalMaxStickersPerHour: 220,
     globalMinSendDelayMs: 800,
   },
-  groups: [],
-  channels: [],
+  groups: [
+    {
+      jid: '120363429927482362@g.us',
+      name: 'Figurinhas com Áudio',
+      enabled: false,
+      welcomeEnabled: true,
+      totalStickers: 0,
+      lastActiveAt: new Date().toISOString(),
+    },
+  ],
+  channels: [
+    {
+      jid: '120363431730528299@newsletter',
+      name: 'Figurinha Com Som',
+      subscribers: 0,
+      role: 'OWNER',
+      canPost: true,
+      inviteLink: 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
+    },
+  ],
   stats: {
     totalStickers: 0,
     totalAudioStickers: 0,
@@ -304,31 +326,66 @@ export class ConfigStore {
       targetChannelJid:
         typeof parsed.targetChannelJid === 'string' && parsed.targetChannelJid.endsWith('@newsletter')
           ? parsed.targetChannelJid
-          : null,
-      targetChannelName: typeof parsed.targetChannelName === 'string' ? parsed.targetChannelName.trim() : '',
+          : parsed.customized
+            ? null
+            : DEFAULT_CONFIG.targetChannelJid,
+      targetChannelName:
+        typeof parsed.targetChannelName === 'string' && parsed.targetChannelName.trim()
+          ? parsed.targetChannelName.trim()
+          : parsed.customized
+            ? ''
+            : DEFAULT_CONFIG.targetChannelName,
       targetChannelInviteLink:
-        typeof parsed.targetChannelInviteLink === 'string' ? parsed.targetChannelInviteLink.trim() : '',
+        typeof parsed.targetChannelInviteLink === 'string' && parsed.targetChannelInviteLink.trim()
+          ? parsed.targetChannelInviteLink.trim()
+          : parsed.customized
+            ? ''
+            : DEFAULT_CONFIG.targetChannelInviteLink,
       channelBroadcastEnabled:
         typeof parsed.channelBroadcastEnabled === 'boolean' ? parsed.channelBroadcastEnabled : true,
+      moderationEnabled:
+        typeof parsed.moderationEnabled === 'boolean' ? parsed.moderationEnabled : true,
+      moderationSensitivity: parsed.moderationSensitivity === 'normal' ? 'normal' : 'rigorosa',
       clearPrivateChatsOnMessage: Boolean(parsed.clearPrivateChatsOnMessage ?? false),
       autoRegisterGroups: parsed.autoRegisterGroups ?? DEFAULT_CONFIG.autoRegisterGroups,
-      welcomeEnabled: typeof parsed.welcomeEnabled === 'boolean' ? parsed.welcomeEnabled : false,
+      welcomeEnabled:
+        typeof parsed.welcomeEnabled === 'boolean'
+          ? parsed.welcomeEnabled
+          : DEFAULT_CONFIG.welcomeEnabled,
       welcomeGroupJid:
         typeof parsed.welcomeGroupJid === 'string' && parsed.welcomeGroupJid.endsWith('@g.us')
           ? parsed.welcomeGroupJid
-          : null,
+          : parsed.customized
+            ? null
+            : DEFAULT_CONFIG.welcomeGroupJid,
       welcomeGroupName:
-        typeof parsed.welcomeGroupName === 'string' ? parsed.welcomeGroupName.trim() : '',
+        typeof parsed.welcomeGroupName === 'string' && parsed.welcomeGroupName.trim()
+          ? parsed.welcomeGroupName.trim()
+          : parsed.customized
+            ? ''
+            : DEFAULT_CONFIG.welcomeGroupName,
       welcomeGroupInviteLink:
-        typeof parsed.welcomeGroupInviteLink === 'string' ? parsed.welcomeGroupInviteLink.trim() : '',
+        typeof parsed.welcomeGroupInviteLink === 'string' && parsed.welcomeGroupInviteLink.trim()
+          ? parsed.welcomeGroupInviteLink.trim()
+          : parsed.customized
+            ? ''
+            : DEFAULT_CONFIG.welcomeGroupInviteLink,
       welcomeMessage:
         typeof parsed.welcomeMessage === 'string' && parsed.welcomeMessage.trim()
           ? parsed.welcomeMessage.trim().slice(0, 1500)
           : DEFAULT_WELCOME_MESSAGE,
       welcomeBotLink:
-        typeof parsed.welcomeBotLink === 'string' ? parsed.welcomeBotLink.trim().slice(0, 500) : '',
+        typeof parsed.welcomeBotLink === 'string' && parsed.welcomeBotLink.trim()
+          ? parsed.welcomeBotLink.trim().slice(0, 500)
+          : parsed.customized
+            ? ''
+            : DEFAULT_CONFIG.welcomeBotLink,
       welcomeChannelLink:
-        typeof parsed.welcomeChannelLink === 'string' ? parsed.welcomeChannelLink.trim().slice(0, 500) : '',
+        typeof parsed.welcomeChannelLink === 'string' && parsed.welcomeChannelLink.trim()
+          ? parsed.welcomeChannelLink.trim().slice(0, 500)
+          : parsed.customized
+            ? ''
+            : DEFAULT_CONFIG.welcomeChannelLink,
       commands: {
         audioSticker: parsed.commands?.audioSticker?.length
           ? parsed.commands.audioSticker
@@ -513,6 +570,14 @@ export class ConfigStore {
         typeof patch.channelBroadcastEnabled === 'boolean'
           ? patch.channelBroadcastEnabled
           : this.config.channelBroadcastEnabled,
+      moderationEnabled:
+        typeof patch.moderationEnabled === 'boolean'
+          ? patch.moderationEnabled
+          : this.config.moderationEnabled,
+      moderationSensitivity:
+        patch.moderationSensitivity === 'normal' || patch.moderationSensitivity === 'rigorosa'
+          ? patch.moderationSensitivity
+          : this.config.moderationSensitivity,
       clearPrivateChatsOnMessage:
         typeof patch.clearPrivateChatsOnMessage === 'boolean'
           ? patch.clearPrivateChatsOnMessage

@@ -2551,7 +2551,32 @@ async function main() {
     }
     console.log('PASS Test 15');
 
-    console.log('\nALL 15 TESTS PASSED SUCCESSFULLY!');
+    // =========================================================================
+    // TEST 16: Local content moderation (pornography/gore) decision + model
+    // =========================================================================
+    console.log('Running Test 16: Local content moderation...');
+    const { decideModeration, moderateVideoFile } = await import('../server/moderation.ts');
+    const safeScores = { sexualExplicit: 0.02, violenceGore: 0.01, sexualSuggestive: 0.1, mediumPhoto: 0.9 };
+    assert.equal(decideModeration(safeScores, 'rigorosa').blocked, false);
+    assert.deepEqual(
+      decideModeration({ ...safeScores, sexualExplicit: 0.8 }, 'rigorosa'),
+      { blocked: true, reason: 'sexual' }
+    );
+    assert.deepEqual(
+      decideModeration({ ...safeScores, violenceGore: 0.9 }, 'rigorosa'),
+      { blocked: true, reason: 'gore' }
+    );
+    // Drawn content uses a higher sexual threshold than photos.
+    assert.equal(
+      decideModeration({ ...safeScores, sexualExplicit: 0.5, mediumPhoto: 0.1 }, 'rigorosa').blocked,
+      false
+    );
+    const moderationSafe = await moderateVideoFile(avInput, 'rigorosa');
+    assert.equal(moderationSafe.blocked, false, 'Synthetic safe video must pass moderation');
+    assert.ok(moderationSafe.framesAnalyzed >= 3, 'Moderation must analyze several frames');
+    console.log('PASS Test 16');
+
+    console.log('\nALL 16 TESTS PASSED SUCCESSFULLY!');
   } finally {
     const botCleanup = whatsappBot as unknown as { sock: WASocket | null; state: string; connectedUser: unknown };
     botCleanup.sock = null;

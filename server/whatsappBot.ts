@@ -31,6 +31,7 @@ import {
 import { resolveSafeTempPath, validateSocialMediaUrl, type SupportedPlatform } from './security.ts';
 import { downloadSocialMedia, extractFirstSupportedUrl } from './socialDownloader.ts';
 import { buildSticker } from './stickerEngine.ts';
+import { moderateVideoFile } from './moderation.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const AUTH_DIR = path.join(DATA_DIR, 'auth_info');
@@ -761,6 +762,7 @@ export function isRetryableJobError(err: unknown): boolean {
   if (!msg) return true;
   const nonRetryablePatterns = [
     'proteção de áudio',
+    'verificação de conteúdo',
     'apenas vídeos são aceitos',
     'somente vídeos',
     'fotos e gifs',
@@ -5704,6 +5706,46 @@ class WhatsAppBotManager extends EventEmitter {
       throwIfJobAborted(signal);
       if (!tempInputPath) {
         throw new Error('Não foi possível baixar ou ler o vídeo enviado.');
+      }
+
+      // Local content moderation (pornography/gore) before generating or
+      // publishing anything. Fail-closed: if verification cannot run, the
+      // sticker is not created, so nothing unverified reaches the channel.
+      if (cfg.moderationEnabled) {
+        let moderation;
+        try {
+          moderation = await moderateVideoFile(
+            tempInputPath,
+            cfg.moderationSensitivity || 'rigorosa',
+            signal
+          );
+        } catch (modErr) {
+          if (signal?.aborted) throw modErr;
+          this.addLog(
+            'error',
+            `Verificação de conteúdo indisponível (${(modErr as Error)?.message || 'erro desconhecido'}); figurinha bloqueada por segurança.`,
+            job.groupName
+          );
+          throw new Error(
+            'Verificação de conteúdo indisponível no momento. Tente novamente em alguns minutos.'
+          );
+        }
+        const fmt = (n: number) => n.toFixed(2);
+        if (moderation.blocked) {
+          this.addLog(
+            'warn',
+            `Figurinha bloqueada pela verificação de conteúdo (${moderation.reason === 'gore' ? 'gore/violência gráfica' : 'conteúdo sexual'}; sexual=${fmt(moderation.scores.sexualExplicit)} gore=${fmt(moderation.scores.violenceGore)} sugestivo=${fmt(moderation.scores.sexualSuggestive)}).`,
+            job.groupName
+          );
+          throw new Error(
+            'Verificação de conteúdo: esse vídeo não pode virar figurinha por conter conteúdo impróprio (sexual ou violento).'
+          );
+        }
+        this.addLog(
+          'info',
+          `Verificação de conteúdo aprovada (sexual=${fmt(moderation.scores.sexualExplicit)} gore=${fmt(moderation.scores.violenceGore)}, ${moderation.framesAnalyzed} frames, ${moderation.processMs}ms).`,
+          job.groupName
+        );
       }
 
       if (job.source === 'web') {

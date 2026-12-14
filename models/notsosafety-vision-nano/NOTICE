@@ -1,0 +1,8 @@
+NotSoSafety vision, nano
+Copyright 2026 NotSoCompany (https://notsosafety.com)
+
+This product includes software and weights distilled from
+NotSoCompany/notsosafety-vision-large (Apache License 2.0) and fine-tuned
+on the ConvNeXt-Femto backbone (`timm/convnext_femto.d1_in1k`) from
+huggingface/pytorch-image-models (`timm`), licensed under the Apache
+License, Version 2.0 (https://huggingface.co/timm/convnext_femto.d1_in1k).

@@ -501,6 +501,25 @@ export function GroupsWelcomeTab({
     }
   }
 
+  async function handleToggleModeration() {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const nextValue = !(config.moderationEnabled ?? true);
+      const next = await updateBotConfig(adminToken, {
+        moderationEnabled: nextValue,
+      });
+      onStateUpdate(next);
+      setFeedback(
+        nextValue
+          ? 'Verificação de conteúdo (pornografia/gore) ativada.'
+          : 'Verificação de conteúdo desativada. Figurinhas não serão analisadas antes de publicar.'
+      );
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    }
+  }
+
   async function handleVerifyTargetChannel() {
     setVerifyingChannel(true);
     setFeedback(null);
@@ -1239,6 +1258,20 @@ export function GroupsWelcomeTab({
                     }`}
                   >
                     {(config.channelBroadcastEnabled ?? true) ? 'Divulgação: Ativa' : 'Divulgação: Pausada'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleModeration}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border whitespace-nowrap transition-colors ${
+                      (config.moderationEnabled ?? true)
+                        ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                        : 'bg-red-500/15 border-red-500/30 text-red-300'
+                    }`}
+                  >
+                    {(config.moderationEnabled ?? true)
+                      ? 'Verificação anti-pornografia/gore: Ativa'
+                      : 'Verificação anti-pornografia/gore: Desativada'}
                   </button>
 
                   <button
