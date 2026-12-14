@@ -575,6 +575,8 @@ async function main() {
       state: string;
       connectedUser: { id: string; name: string } | null;
       groupMetadataCache: Map<string, unknown>;
+      recentSentOutputHashes: Map<string, number>;
+      sentJobIds: Map<string, number>;
       createServerAckWaiter: (msgId: string, expectedJid?: string, timeoutMs?: number) => {
         promise: Promise<void>;
         cancel: () => void;
@@ -594,7 +596,8 @@ async function main() {
       } as GroupMetadata,
     };
 
-    let relayMode: 'ack_ok' | 'ack_403' | 'ack_479_then_ok' | 'no_ack' = 'ack_ok';
+    let relayMode: 'ack_ok' | 'ack_403' | 'ack_479_then_ok' | 'status_error_then_ok' | 'no_ack' =
+      'ack_ok';
     let relayCount = 0;
 
     const fakeSock = createFakeSocket({
@@ -624,6 +627,20 @@ async function main() {
               attrs: isFirst ? { id: msgId, from: jid, error: '479' } : { id: msgId, from: jid },
             })
           );
+        } else if (relayMode === 'status_error_then_ok') {
+          const isFirst = relayCount === 1;
+          setImmediate(() => {
+            if (isFirst) {
+              whatsappBot.handleMessageStatusUpdates([
+                {
+                  key: { id: msgId, remoteJid: jid },
+                  update: { status: proto.WebMessageInfo.Status.ERROR },
+                },
+              ]);
+            } else {
+              whatsappBot.handleServerMessageAck({ attrs: { id: msgId, from: jid } });
+            }
+          });
         }
       },
     });
@@ -785,6 +802,35 @@ async function main() {
     assert.equal(relayCount, 2, 'Should retry once after 479');
     assert.equal(callbackCalled, true, 'onBeforeRelay should fire after verified retry ACK');
     assert.equal(retryRes.sentAudio, false);
+
+    // 4i. messages.update status ERROR (server-confirmed rejection) MUST retry once
+    // with fresh keys/metadata instead of failing the job definitively.
+    relayMode = 'status_error_then_ok';
+    relayCount = 0;
+    callbackCalled = false;
+    botInternal.recentSentOutputHashes.clear();
+    botInternal.sentJobIds.clear();
+    const statusRetryRes = await whatsappBot.sendStickerToGroup(
+      validGroupJid,
+      silentSticker.webpBuffer,
+      null,
+      undefined,
+      false,
+      2,
+      undefined,
+      true,
+      'job_status_error_retry',
+      () => {
+        callbackCalled = true;
+      }
+    );
+    assert.equal(relayCount, 2, 'Should retry once after status ERROR');
+    assert.equal(callbackCalled, true, 'onBeforeRelay should fire after status ERROR retry ACK');
+    assert.equal(statusRetryRes.sentAudio, false);
+    assert.ok(
+      whatsappBot.getLogs().some((l) => /status ERROR/.test(l.message)),
+      'status ERROR must be recorded in the activity log'
+    );
     console.log('PASS Test 4');
 
     // =========================================================================

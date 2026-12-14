@@ -2280,14 +2280,45 @@ class WhatsAppBotManager extends EventEmitter {
     }
     if (node.attrs?.error && node.attrs.error !== '0') {
       const errCode = node.attrs.error;
-      const errMsg = this.formatWhatsAppAckError(errCode, ackFrom || waiter?.expectedJid);
+      const destination = ackFrom || waiter?.expectedJid;
+      const errMsg = this.formatWhatsAppAckError(errCode, destination);
+      this.addLog(
+        'error',
+        `ACK do WhatsApp com erro ${errCode} para ${destination || 'destino'} (mensagem ${msgId}): ${errMsg}`
+      );
       if (waiter) {
         waiter.reject(new Error(errMsg));
-      } else {
-        this.addLog('error', `Erro no ACK do WhatsApp (${errCode}) para ${ackFrom || 'grupo'}.`);
       }
     } else if (waiter) {
       waiter.resolve();
+    }
+  }
+
+  handleMessageStatusUpdates(
+    updates: Array<{
+      key?: { id?: string | null; remoteJid?: string | null };
+      update?: { status?: number | null; messageStubParameters?: string[] | null };
+    }>
+  ): void {
+    for (const upd of updates) {
+      const msgId = upd.key?.id;
+      if (!msgId) continue;
+      const waiter = this.pendingAckWaiters.get(msgId);
+      if (!waiter) continue;
+      if (upd.update?.status === proto.WebMessageInfo.Status.ERROR) {
+        const destination = waiter.expectedJid || upd.key?.remoteJid || undefined;
+        const targetLabel = destination?.endsWith('@newsletter') ? 'canal' : 'grupo';
+        const stubParams = (upd.update?.messageStubParameters || []).filter(Boolean).join(', ');
+        this.addLog(
+          'error',
+          `WhatsApp marcou a entrega como erro (status ERROR) para ${destination || targetLabel} (mensagem ${msgId})${stubParams ? `; parâmetros: ${stubParams}` : ''}.`
+        );
+        waiter.reject(
+          new Error(
+            `WhatsApp marcou a entrega da figurinha no ${targetLabel} como erro (status ERROR).`
+          )
+        );
+      }
     }
   }
 
@@ -2532,15 +2563,7 @@ class WhatsAppBotManager extends EventEmitter {
 
       sock.ev.on('messages.update', (updates) => {
         if (this.sock !== sock) return;
-        for (const upd of updates) {
-          const msgId = upd.key?.id;
-          if (!msgId) continue;
-          const waiter = this.pendingAckWaiters.get(msgId);
-          if (!waiter) continue;
-          if (upd.update?.status === proto.WebMessageInfo.Status.ERROR) {
-            waiter.reject(new Error('WhatsApp marcou a entrega da figurinha no grupo como erro.'));
-          }
-        }
+        this.handleMessageStatusUpdates(updates);
       });
 
       sock.ev.on('creds.update', async () => {
@@ -4088,7 +4111,7 @@ class WhatsAppBotManager extends EventEmitter {
           !signal?.aborted &&
           canRecoverLiveSock &&
           isRetryableJobError(err) &&
-          /Unexpected end of JSON|AuthFileCorruptError|sender-key|erro 479|ACK do servidor|Tempo limite|All encryptions failed|Failed to encrypt|Bad MAC|SessionError|Timed Out|não está conectado|Conexão com o WhatsApp foi encerrada/i.test(
+          /Unexpected end of JSON|AuthFileCorruptError|sender-key|erro 479|marcou a entrega|status ERROR|ACK do servidor|Tempo limite|All encryptions failed|Failed to encrypt|Bad MAC|SessionError|Timed Out|não está conectado|Conexão com o WhatsApp foi encerrada/i.test(
             errMsg
           );
 
@@ -4542,7 +4565,15 @@ class WhatsAppBotManager extends EventEmitter {
           (this.state === 'connected' && this.sock) ||
             (this.state === 'connecting' && !this.manualDisconnect)
         );
-        if (!signal?.aborted && canRecoverLiveSock && isRetryableJobError(err) && !serverRejected) {
+        // A confirmed server rejection (ACK error / status ERROR) means the sticker was
+        // NOT delivered, so one retry with a fresh message cannot duplicate it.
+        // Permission/rate-limit codes (401/403/404/406) stay non-retryable via isRetryableJobError.
+        if (!signal?.aborted && canRecoverLiveSock && isRetryableJobError(err)) {
+          this.addLog(
+            'warn',
+            `Publicação no canal falhou (${(err as Error)?.message || 'erro desconhecido'}); tentando uma vez novamente.`,
+            channelJid
+          );
           await this.waitForLiveSocket(18000, signal);
           await attemptChannelRelay(buildChannelMsg());
           markChannelSent(Date.now());
