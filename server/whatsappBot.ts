@@ -30,6 +30,7 @@ import {
 } from './fastSignalStore.ts';
 import { resolveSafeTempPath, validateSocialMediaUrl, type SupportedPlatform } from './security.ts';
 import { downloadSocialMedia, extractFirstSupportedUrl } from './socialDownloader.ts';
+import { isSessionSyncConfigured, syncSessionToRender } from './sessionSync.ts';
 import { buildSticker } from './stickerEngine.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -1082,6 +1083,9 @@ class WhatsAppBotManager extends EventEmitter {
   private activeWorkers = 0;
   private recentMessages = new Map<string, proto.IMessage>();
   private sessionVersion = 0;
+  private sessionSyncTimer: NodeJS.Timeout | null = null;
+  private lastSessionSyncAt = 0;
+  private sessionSyncInFlight = false;
   private lastCredsBumpAt = 0;
   private pendingCredsSave: Promise<void> = Promise.resolve();
   private cachedWaVersion: { version: [number, number, number]; fetchedAt: number } | null = null;
@@ -1761,6 +1765,40 @@ class WhatsAppBotManager extends EventEmitter {
     }
     const gz = zlib.gzipSync(Buffer.from(JSON.stringify(bundle), 'utf-8'));
     return gz.toString('base64');
+  }
+
+  // Debounced backup of the WhatsApp session into the Render environment,
+  // so deploys/restarts restore it automatically (no new QR scan).
+  private scheduleSessionSync(): void {
+    if (!isSessionSyncConfigured() || this.state !== 'connected') return;
+    if (this.sessionSyncTimer) clearTimeout(this.sessionSyncTimer);
+    this.sessionSyncTimer = setTimeout(() => {
+      this.sessionSyncTimer = null;
+      void this.runSessionSync();
+    }, 30000);
+    this.sessionSyncTimer.unref?.();
+  }
+
+  private async runSessionSync(): Promise<void> {
+    if (this.sessionSyncInFlight || this.state !== 'connected') return;
+    if (Date.now() - this.lastSessionSyncAt < 5 * 60 * 1000) {
+      this.scheduleSessionSync();
+      return;
+    }
+    this.sessionSyncInFlight = true;
+    try {
+      await this.flushAuthKeys();
+      const b64 = this.exportSessionBase64();
+      if (!b64) return;
+      await syncSessionToRender(b64);
+      this.lastSessionSyncAt = Date.now();
+      this.addLog('info', 'Sessão do WhatsApp guardada no Render (backup automático).');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err || 'erro');
+      this.addLog('warn', `Não foi possível guardar a sessão no Render: ${msg}`);
+    } finally {
+      this.sessionSyncInFlight = false;
+    }
   }
 
   importSessionBase64(b64: string): void {
@@ -2582,6 +2620,7 @@ class WhatsAppBotManager extends EventEmitter {
           this.lastCredsBumpAt = now;
           this.sessionVersion += 1;
           this.emit('update', this.getSnapshot());
+          this.scheduleSessionSync();
         }
       });
 
@@ -2653,6 +2692,7 @@ class WhatsAppBotManager extends EventEmitter {
             name: sock.user?.name || 'WhatsApp Bot',
           };
           this.addLog('success', `WhatsApp conectado como ${this.connectedUser.name} (${this.connectedUser.id}).`);
+          this.scheduleSessionSync();
           this.userDevicesCache.resetMisses();
           this.emit('update', this.getSnapshot());
           markPromptReady();

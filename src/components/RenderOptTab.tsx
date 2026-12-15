@@ -644,7 +644,7 @@ export function RenderOptTab({ adminToken, data, onStateUpdate }: RenderOptTabPr
                 1. Suba o repositório no Render usando <code className="bg-[#09090B] border border-zinc-800 text-zinc-200 px-1 rounded">render.yaml</code> + <code className="bg-[#09090B] border border-zinc-800 text-zinc-200 px-1 rounded">Dockerfile</code> (FFmpeg + yt-dlp + limite 384MB Node).
               </p>
               <p>
-                2. Exporte sua sessão na aba <strong className="text-zinc-200">Conexão e Fila</strong> e cole na variável <code className="bg-[#09090B] border border-zinc-800 text-zinc-200 px-1 rounded">WHATSAPP_SESSION_B64</code> no Render.
+                2. Para a sessão não cair a cada atualização: crie uma API Key no Render (Account Settings → API Keys) e adicione como variável <code className="bg-[#09090B] border border-zinc-800 text-zinc-200 px-1 rounded">RENDER_API_KEY</code> neste serviço. O bot guarda a sessão sozinho em <code className="bg-[#09090B] border border-zinc-800 text-zinc-200 px-1 rounded">WHATSAPP_SESSION_B64</code> e restaura após deploy, sem novo QR.
               </p>
               <p>
                 3. Cadastre um ping gratuito (UptimeRobot ou cron-job.org) a cada 5 minutos na rota abaixo:
