@@ -9,3 +9,4 @@ coverage/
 data/
 auth_info/
 tmp/
+dist-server

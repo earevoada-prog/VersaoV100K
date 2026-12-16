@@ -6,7 +6,6 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import express from 'express';
 import multer from 'multer';
-import { createServer as createViteServer } from 'vite';
 import {
   checkLoginRateLimit,
   clearLoginFailures,
@@ -906,6 +905,9 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
 
   if (options?.enableVite !== false) {
     if (process.env.NODE_ENV !== 'production') {
+      // Dynamic import: Vite is a build/dev tool and must never be loaded
+      // (or even installed) in production, where it only wastes memory.
+      const { createServer: createViteServer } = await import('vite');
       const vite = await createViteServer({
         server: {
           middlewareMode: true,

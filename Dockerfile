@@ -17,7 +17,10 @@ COPY package*.json ./
 RUN npm install --legacy-peer-deps --no-audit --no-fund
 
 COPY . .
-RUN npm run build
+# Build the panel (dist/) and compile the server to plain JS
+# (dist-server/server.mjs), then drop dev/build dependencies so production
+# runs only what the bot needs.
+RUN npm run build && npm prune --omit=dev --legacy-peer-deps --no-audit --no-fund
 
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -28,4 +31,4 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD curl -f http://localhost:${PORT:-3000}/health || exit 1
 
-CMD ["./node_modules/.bin/tsx", "server.ts"]
+CMD ["node", "dist-server/server.mjs"]
