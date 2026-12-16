@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Undo2, Users } from 'lucide-react';
-import { fetchPeople, personAction, type PersonView } from '../api';
+import { fetchPeople, openStickerPreview, personAction, type PersonView } from '../api';
 
 interface PeopleTabProps {
   adminToken: string;
@@ -118,7 +118,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                 {open && (
                   <div className="space-y-2 border-t border-zinc-800 pt-3">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
-                      Histórico (links usados)
+                      Histórico (links e figurinhas criadas)
                     </p>
                     {person.history.length === 0 ? (
                       <p className="text-xs text-zinc-500">Nenhuma figurinha registrada ainda.</p>
@@ -129,6 +129,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                             <span className="text-zinc-500 shrink-0 inline-flex items-center gap-1">
                               <Clock className="w-3 h-3" /> {formatDate(entry.at)}
                             </span>
+                            <span className="min-w-0 space-y-0.5">
                             {entry.kind === 'link' && entry.url ? (
                               <a
                                 href={entry.url}
@@ -140,8 +141,22 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                                 <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
                               </a>
                             ) : (
-                              <span className="text-zinc-400">Vídeo enviado pelo aparelho (sem link)</span>
+                              <span className="block text-zinc-400">Vídeo enviado pelo aparelho</span>
                             )}
+                            {entry.stickerId && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void openStickerPreview(adminToken, entry.stickerId!).catch((err) =>
+                                    setError(err instanceof Error ? err.message : 'Prévia não disponível.')
+                                  )
+                                }
+                                className="block text-emerald-400 hover:text-emerald-300 font-semibold"
+                              >
+                                Ver figurinha criada
+                              </button>
+                            )}
+                            </span>
                           </li>
                         ))}
                       </ul>

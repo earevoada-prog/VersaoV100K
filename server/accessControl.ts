@@ -18,6 +18,8 @@ export interface PersonHistoryEntry {
   at: string;
   kind: 'link' | 'upload';
   url?: string;
+  // Job id of the created sticker; the admin history links to its preview.
+  stickerId?: string;
 }
 
 export interface PersonRecord {

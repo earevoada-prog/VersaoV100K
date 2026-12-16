@@ -24,6 +24,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { accessControl, formatPhone, normalizePhone } from './accessControl.ts';
 import { configStore, DEFAULT_WELCOME_MESSAGE, type ChannelConfig, type StickerFraming } from './configStore.ts';
+import { saveStickerPreview } from './stickerPreviews.ts';
 import {
   createFastSignalKeyStore,
   createFastUserDevicesCache,
@@ -5984,6 +5985,7 @@ class WhatsAppBotManager extends EventEmitter {
       });
 
       if (job.source === 'web') {
+        saveStickerPreview(job.id, result.webpBuffer);
         this.setWebJobState(job.id, {
           status: 'done',
           stage: 'done',

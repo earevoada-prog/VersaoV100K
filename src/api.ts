@@ -96,7 +96,19 @@ export interface PersonView {
   bannedAt: string | null;
   lastUsedAt: string | null;
   stickersCount: number;
-  history: Array<{ at: string; kind: 'link' | 'upload'; url?: string }>;
+  history: Array<{ at: string; kind: 'link' | 'upload'; url?: string; stickerId?: string }>;
+}
+
+export async function openStickerPreview(adminToken: string, stickerId: string): Promise<void> {
+  const res = await fetch(`/api/admin/sticker-preview/${encodeURIComponent(stickerId)}`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(data.error || 'Prévia não disponível.', res.status);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 export async function fetchPeople(adminToken: string) {

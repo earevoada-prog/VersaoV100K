@@ -17,6 +17,7 @@ import {
   verifyAdminPasscode,
 } from './server/adminAuth.ts';
 import { accessControl, formatPhone, normalizePhone } from './server/accessControl.ts';
+import { stickerPreviewPath } from './server/stickerPreviews.ts';
 import { configStore, type BotConfig } from './server/configStore.ts';
 import { resolveSafeTempPath, validateUploadedMediaFile } from './server/security.ts';
 import { stickerJobQueue } from './server/stickerEngine.ts';
@@ -249,7 +250,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         requesterName,
         clientIp: req.ip || 'public',
       });
-      accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'link', url });
+      accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'link', url, stickerId: job.id });
       res.status(202).json({
         job,
         state: buildPublicStatePayload(),
@@ -331,7 +332,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
           clientIp: req.ip || 'public',
         });
         handoffSucceeded = true;
-        accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'upload' });
+        accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'upload', stickerId: job.id });
   
         res.status(202).json({
           job,
@@ -425,6 +426,15 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         history: [...person.history].reverse(),
       })),
     });
+  });
+
+  app.get('/api/admin/sticker-preview/:id', requireAdmin, (req, res) => {
+    const file = stickerPreviewPath(req.params.id || '');
+    if (!file) {
+      res.status(404).json({ error: 'Prévia não disponível (pode ter expirado numa atualização).' });
+      return;
+    }
+    res.type('image/webp').sendFile(file);
   });
 
   app.post('/api/admin/people/:phone/approve', requireAdmin, (req, res) => {
