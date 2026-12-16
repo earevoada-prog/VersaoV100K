@@ -1109,7 +1109,7 @@ class WhatsAppBotManager extends EventEmitter {
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
   private privateClearChain: Promise<unknown> = Promise.resolve();
   private lastPrivateClearAt = 0;
-  private welcomeBatchDelayMs = 2000;
+  private welcomeBatchDelayMs = 6000;
   private pendingWelcomeBatches = new Map<
     string,
     { jids: string[]; timer: NodeJS.Timeout; sock: WASocket; firstQueuedAt: number }
@@ -3827,7 +3827,9 @@ class WhatsAppBotManager extends EventEmitter {
 
       const firstQueuedAt = existingBatch?.firstQueuedAt || Date.now();
       const waitedMs = Date.now() - firstQueuedAt;
-      const delayMs = Math.max(0, Math.min(this.welcomeBatchDelayMs, 5000 - waitedMs));
+      // Fixed window from the FIRST joiner: later joiners join the same
+      // batch without restarting the clock.
+      const delayMs = Math.max(0, this.welcomeBatchDelayMs - waitedMs);
       const timer = setTimeout(() => {
         void this.flushPendingWelcomeBatch(groupJid);
       }, delayMs);
