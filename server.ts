@@ -198,7 +198,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   app.post('/api/public/access/request', (req, res) => {
     const phone = normalizePhone(typeof req.body?.phone === 'string' ? req.body.phone : '');
     if (!phone) {
-      res.status(400).json({ error: 'Número inválido. Use o formato +55 16 99789-4643.' });
+      res.status(400).json({ error: 'Número inválido. Use o formato +55 11 99999-9999.' });
       return;
     }
     const result = accessControl.requestAccess(phone, req.header('x-access-token'));
