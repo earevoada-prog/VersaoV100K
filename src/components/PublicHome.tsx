@@ -621,6 +621,23 @@ export function PublicHome({
     : null;
   const activeBarPercent = trackedJob ? getJobProgressPercent(trackedJob) : 0;
   const isMaintenancePaused = Boolean(publicState.maintenanceMode);
+  const [maintenanceWindowOpen, setMaintenanceWindowOpen] = useState(() => {
+    const target = new Date();
+    target.setHours(22, 27, 0, 0);
+    return Date.now() < target.getTime();
+  });
+  useEffect(() => {
+    const target = new Date();
+    target.setHours(22, 27, 0, 0);
+    const ms = target.getTime() - Date.now();
+    if (ms <= 0) {
+      setMaintenanceWindowOpen(false);
+      return;
+    }
+    const id = setTimeout(() => setMaintenanceWindowOpen(false), ms);
+    return () => clearTimeout(id);
+  }, []);
+  const showMaintenanceScreen = !publicState.botOnline && maintenanceWindowOpen;
   const maintenanceNotice =
     publicState.maintenanceMessage ||
     'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
@@ -653,7 +670,7 @@ export function PublicHome({
       {/* Minimal Top Bar: Brand + ADM Gear only */}
       <header className="relative z-50 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-          {publicState.botOnline ? publicState.botName || 'Neitan' : ''}
+          {showMaintenanceScreen ? '' : publicState.botName || 'Neitan'}
         </span>
 
         <button
@@ -668,7 +685,7 @@ export function PublicHome({
       </header>
 
       {/* Centered Single-Focus Dark Creator */}
-      {!publicState.botOnline && (
+      {showMaintenanceScreen && (
         <div className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 text-center">
           <p className="text-sm font-semibold uppercase tracking-[0.25em] text-amber-200/90 [text-shadow:0_2px_14px_rgba(0,0,0,0.6)]">
             Estamos em atualização
@@ -691,7 +708,7 @@ export function PublicHome({
           </p>
         </div>
       )}
-      {publicState.botOnline && (
+      {!showMaintenanceScreen && (
       <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[8dvh] pb-6 sm:pt-[6dvh]">
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
