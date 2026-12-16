@@ -138,28 +138,39 @@ function formatEtaLabel(job: PublicWebJobStatus, nowMs: number, fallbackWaitSec:
 }
 
 function MaintenanceCountdown() {
-  const [remaining, setRemaining] = useState('');
+  const [parts, setParts] = useState<[string, string, string]>(['--', '--', '--']);
   useEffect(() => {
     const target = new Date();
     target.setHours(22, 27, 0, 0);
     const tick = () => {
-      const diff = target.getTime() - Date.now();
-      if (diff <= 0) {
-        setRemaining('00:00:00');
-        return;
-      }
+      const diff = Math.max(0, target.getTime() - Date.now());
       const totalSec = Math.floor(diff / 1000);
-      const h = Math.floor(totalSec / 3600);
-      const m = Math.floor((totalSec % 3600) / 60);
-      const sec = totalSec % 60;
       const pad = (n: number) => String(n).padStart(2, '0');
-      setRemaining(`${pad(h)}:${pad(m)}:${pad(sec)}`);
+      setParts([
+        pad(Math.floor(totalSec / 3600)),
+        pad(Math.floor((totalSec % 3600) / 60)),
+        pad(totalSec % 60),
+      ]);
     };
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, []);
-  return <span className="tabular-nums">{remaining}</span>;
+  const labels = ['horas', 'minutos', 'segundos'];
+  return (
+    <div className="grid grid-cols-3 gap-3 sm:gap-4">
+      {parts.map((value, i) => (
+        <div key={labels[i]} className="flex flex-col items-center">
+          <span className="font-display text-5xl sm:text-6xl font-bold tabular-nums tracking-tight text-white">
+            {value}
+          </span>
+          <span className="mt-2 text-[11px] font-semibold uppercase tracking-widest text-zinc-300">
+            {labels[i]}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function PublicHome({
@@ -694,14 +705,7 @@ export function PublicHome({
             O bot volta às 22:27
           </h2>
           <div className="mt-8 rounded-3xl border border-white/15 bg-[#121318]/70 px-8 py-6 backdrop-blur-md">
-            <div className="font-display text-5xl sm:text-6xl font-bold tabular-nums tracking-tight text-white">
-              <MaintenanceCountdown />
-            </div>
-            <div className="mt-2 flex justify-center gap-8 text-[11px] font-semibold uppercase tracking-widest text-zinc-300">
-              <span>horas</span>
-              <span>minutos</span>
-              <span>segundos</span>
-            </div>
+            <MaintenanceCountdown />
           </div>
           <p className="mt-6 max-w-sm text-sm text-zinc-200 [text-shadow:0_1px_10px_rgba(0,0,0,0.7)]">
             Obrigado pela paciência! Assim que voltar, você já pode fazer suas figurinhas com áudio.
