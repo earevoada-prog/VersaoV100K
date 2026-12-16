@@ -1813,6 +1813,14 @@ class WhatsAppBotManager extends EventEmitter {
     };
     fill(senderKeys, Number.POSITIVE_INFINITY);
     fill(preKeys, 150);
+    const keptSenderKeys = Object.keys(bundle).filter((f) =>
+      f.startsWith('sender-key-')
+    ).length;
+    if (keptSenderKeys < senderKeys.length) {
+      console.warn(
+        `[whatsappBot] Backup da sessao sem ${senderKeys.length - keptSenderKeys} chave(s) de grupo (teto de tamanho).`
+      );
+    }
     return b64;
   }
 

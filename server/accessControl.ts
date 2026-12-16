@@ -113,7 +113,13 @@ class AccessControlStore {
       const b64 = zlib.gzipSync(Buffer.from(snapshot, 'utf-8')).toString('base64');
       // Env vars have size limits; history is capped per person, so this
       // only trips with a very large list. Skip rather than fail the save.
-      if (b64.length <= 90000) scheduleEnvVarSync('PEOPLE_B64', b64, immediate ? 0 : 15000);
+      if (b64.length <= 90000) {
+        scheduleEnvVarSync('PEOPLE_B64', b64, immediate ? 0 : 15000);
+      } else {
+        console.warn(
+          `[accessControl] Backup de pessoas pulado: ${b64.length} chars acima do teto de 90000.`
+        );
+      }
     } catch {
       // Ephemeral disk write failure should not break sticker jobs.
     }

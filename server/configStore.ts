@@ -477,7 +477,7 @@ export class ConfigStore {
       scheduleEnvVarSync(
         'ZAPSTICKER_CONFIG_B64',
         Buffer.from(JSON.stringify(next), 'utf-8').toString('base64'),
-        30000
+        5000
       );
     }
   }
