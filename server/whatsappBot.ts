@@ -1759,25 +1759,55 @@ class WhatsAppBotManager extends EventEmitter {
     // Only the essential auth files go into the Render env backup. Sender
     // keys / signal sessions for a big group grow without bound and pushed
     // the env var past the OS argument limit, which broke every deploy
-    // ("argument list too long" in Render's build). WhatsApp recreates the
-    // dropped keys on its own; creds.json is what keeps the login alive.
+    // ("argument list too long" in Render's build). creds.json keeps the
+    // login alive, but dropping the group sender keys made the bot deaf to
+    // part of the group after every restart (commands/welcomes silently
+    // missed until each sender's key was redistributed). So sender keys
+    // ride along too, newest first, while the bundle stays under the cap.
+    const CAP = 90000;
     const essential = (file: string) =>
       file === 'creds.json' ||
       file.startsWith('pre-key-') ||
       file.startsWith('app-state-sync-key-');
-    const build = (include: (file: string) => boolean): string => {
-      const bundle: Record<string, string> = {};
-      for (const file of fs.readdirSync(AUTH_DIR)) {
-        if (file.endsWith('.tmp') || file.endsWith('.bak') || !include(file)) continue;
-        const fullPath = path.join(AUTH_DIR, file);
-        if (fs.statSync(fullPath).isFile()) {
-          bundle[file] = fs.readFileSync(fullPath, 'utf-8');
-        }
-      }
-      return zlib.gzipSync(Buffer.from(JSON.stringify(bundle), 'utf-8')).toString('base64');
+    const encode = (bundle: Record<string, string>): string =>
+      zlib.gzipSync(Buffer.from(JSON.stringify(bundle), 'utf-8')).toString('base64');
+    const readInto = (bundle: Record<string, string>, file: string): boolean => {
+      const fullPath = path.join(AUTH_DIR, file);
+      if (!fs.statSync(fullPath).isFile()) return false;
+      bundle[file] = fs.readFileSync(fullPath, 'utf-8');
+      return true;
     };
-    let b64 = build(essential);
-    if (b64.length > 90000) b64 = build((file) => file === 'creds.json');
+    const bundle: Record<string, string> = {};
+    const senderKeyFiles: { file: string; mtimeMs: number }[] = [];
+    for (const file of fs.readdirSync(AUTH_DIR)) {
+      if (file.endsWith('.tmp') || file.endsWith('.bak')) continue;
+      if (essential(file)) {
+        readInto(bundle, file);
+      } else if (file.startsWith('sender-key-')) {
+        senderKeyFiles.push({
+          file,
+          mtimeMs: fs.statSync(path.join(AUTH_DIR, file)).mtimeMs,
+        });
+      }
+    }
+    let b64 = encode(bundle);
+    if (b64.length > CAP) {
+      const credsOnly: Record<string, string> = {};
+      if (bundle['creds.json']) credsOnly['creds.json'] = bundle['creds.json'];
+      return encode(credsOnly);
+    }
+    senderKeyFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const { file } of senderKeyFiles) {
+      const before = bundle[file];
+      if (!readInto(bundle, file)) continue;
+      const candidate = encode(bundle);
+      if (candidate.length > CAP) {
+        if (before === undefined) delete bundle[file];
+        else bundle[file] = before;
+        break;
+      }
+      b64 = candidate;
+    }
     return b64;
   }
 
