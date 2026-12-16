@@ -4769,6 +4769,32 @@ class WhatsAppBotManager extends EventEmitter {
     });
   }
 
+  // Success feedback as a reaction on the admin's command message:
+  // lighter to send than a group message with mentions and does not
+  // spam the group. Problems still get an explanatory message.
+  private async reactToCommand(
+    sock: WASocket,
+    jid: string,
+    msg: WAMessage,
+    emoji: string
+  ): Promise<void> {
+    await this.withGroupSendLock(jid, async () => {
+      try {
+        await Promise.race([
+          sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Tempo limite ao reagir no grupo.')), 15000)
+          ),
+        ]);
+      } catch (err) {
+        this.addLog(
+          'warn',
+          `Não foi possível reagir ao comando no grupo: ${(err as Error).message}`
+        );
+      }
+    });
+  }
+
   private async handleAccessCommand(
     sock: WASocket,
     jid: string,
@@ -4861,12 +4887,9 @@ class WhatsAppBotManager extends EventEmitter {
       const result = accessControl.approve(phone);
       if (result === 'approved') {
         this.addLog('info', `Acesso liberado para ${formatPhone(phone)} via ${matchedPrefix}liberar.`, meta.subject || jid);
-        await reply(
-          `✅ ${label} liberado(a)! Agora é só voltar no site, colocar o número e apertar *Entrar* para fazer figurinhas.`,
-          mentions
-        );
+        await this.reactToCommand(sock, jid, msg, '✅');
       } else if (result === 'already') {
-        await reply(`ℹ️ ${label} já está liberado(a) para fazer figurinhas.`, mentions);
+        await this.reactToCommand(sock, jid, msg, '✅');
       } else if (result === 'banned') {
         await reply(
           `⛔ ${label} está banido(a) das figurinhas. Para desfazer, use *${matchedPrefix}desbanir @pessoa*.`,
@@ -4884,17 +4907,15 @@ class WhatsAppBotManager extends EventEmitter {
     if (cmd === 'banir') {
       accessControl.ban(phone);
       this.addLog('warn', `Acesso banido para ${formatPhone(phone)} via ${matchedPrefix}banir.`, meta.subject || jid);
-      // Discreet on purpose: no mention, no shaming announcement.
-      await reply('⛔ Pessoa removida de fazer figurinhas.');
+      // Discreet on purpose: reaction only, no shaming announcement.
+      await this.reactToCommand(sock, jid, msg, '🚫');
       return;
     }
 
     // desbanir
     const result = accessControl.unban(phone);
     if (result === 'pending') {
-      await reply(
-        `✅ Banimento removido. O pedido voltou para pendente: use *${matchedPrefix}liberar @pessoa* para liberar de novo.`
-      );
+      await this.reactToCommand(sock, jid, msg, '✅');
     } else if (result === 'not_banned') {
       await reply(`ℹ️ ${label} não está banido(a).`, mentions);
     } else {
