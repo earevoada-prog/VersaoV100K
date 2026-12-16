@@ -643,7 +643,7 @@ export function PublicHome({
       </header>
 
       {/* Centered Single-Focus Dark Creator */}
-      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-3 sm:py-6">
+      <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[15dvh] pb-6 sm:pt-[13dvh]">
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance [text-shadow:0_2px_14px_rgba(0,0,0,0.55)]">
