@@ -691,7 +691,7 @@ export function PublicHome({
                 autoComplete="tel"
                 value={accessPhone}
                 onChange={(e) => setAccessPhone(e.target.value)}
-                placeholder="+55 16 99789-4643"
+                placeholder="+55 11 99999-9999"
                 className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
               />
               {accessError && (
