@@ -1756,17 +1756,29 @@ class WhatsAppBotManager extends EventEmitter {
   exportSessionBase64(): string {
     ensureDirs();
     if (!fs.existsSync(AUTH_DIR)) return '';
-    const files = fs.readdirSync(AUTH_DIR);
-    const bundle: Record<string, string> = {};
-    for (const file of files) {
-      if (file.endsWith('.tmp') || file.endsWith('.bak')) continue;
-      const fullPath = path.join(AUTH_DIR, file);
-      if (fs.statSync(fullPath).isFile()) {
-        bundle[file] = fs.readFileSync(fullPath, 'utf-8');
+    // Only the essential auth files go into the Render env backup. Sender
+    // keys / signal sessions for a big group grow without bound and pushed
+    // the env var past the OS argument limit, which broke every deploy
+    // ("argument list too long" in Render's build). WhatsApp recreates the
+    // dropped keys on its own; creds.json is what keeps the login alive.
+    const essential = (file: string) =>
+      file === 'creds.json' ||
+      file.startsWith('pre-key-') ||
+      file.startsWith('app-state-sync-key-');
+    const build = (include: (file: string) => boolean): string => {
+      const bundle: Record<string, string> = {};
+      for (const file of fs.readdirSync(AUTH_DIR)) {
+        if (file.endsWith('.tmp') || file.endsWith('.bak') || !include(file)) continue;
+        const fullPath = path.join(AUTH_DIR, file);
+        if (fs.statSync(fullPath).isFile()) {
+          bundle[file] = fs.readFileSync(fullPath, 'utf-8');
+        }
       }
-    }
-    const gz = zlib.gzipSync(Buffer.from(JSON.stringify(bundle), 'utf-8'));
-    return gz.toString('base64');
+      return zlib.gzipSync(Buffer.from(JSON.stringify(bundle), 'utf-8')).toString('base64');
+    };
+    let b64 = build(essential);
+    if (b64.length > 90000) b64 = build((file) => file === 'creds.json');
+    return b64;
   }
 
   // Debounced backup of the WhatsApp session into the Render environment,
