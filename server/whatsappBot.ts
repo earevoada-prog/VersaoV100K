@@ -1836,6 +1836,25 @@ class WhatsAppBotManager extends EventEmitter {
     this.sessionSyncTimer.unref?.();
   }
 
+  // Hundreds of stale one-time pre-key files accumulate in the auth dir
+  // (812 observed 2026-12-16): they bloat every backup encode and startup
+  // scan. Keep only the newest 200; WhatsApp generates more as needed.
+  private pruneStalePreKeys(): void {
+    try {
+      if (!fs.existsSync(AUTH_DIR)) return;
+      const preKeys = fs
+        .readdirSync(AUTH_DIR)
+        .filter((f) => f.startsWith('pre-key-') && f.endsWith('.json'))
+        .map((f) => ({ f, mtimeMs: fs.statSync(path.join(AUTH_DIR, f)).mtimeMs }))
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (const { f } of preKeys.slice(200)) {
+        fs.rmSync(path.join(AUTH_DIR, f), { force: true });
+      }
+    } catch {
+      // Pruning is best-effort; never break the session sync for it.
+    }
+  }
+
   private async runSessionSync(): Promise<void> {
     if (this.sessionSyncInFlight || this.state !== 'connected') return;
     if (Date.now() - this.lastSessionSyncAt < 5 * 60 * 1000) {
@@ -1845,6 +1864,7 @@ class WhatsAppBotManager extends EventEmitter {
     this.sessionSyncInFlight = true;
     try {
       await this.flushAuthKeys();
+      this.pruneStalePreKeys();
       const b64 = this.exportSessionBase64();
       if (!b64) return;
       await syncSessionToRender(b64);
