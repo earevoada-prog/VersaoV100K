@@ -4718,6 +4718,57 @@ class WhatsAppBotManager extends EventEmitter {
     return { sentAudio: willSendAudio };
   }
 
+  // Group reply with one retry after clearing delivery caches. The old
+  // fire-and-forget send swallowed failures silently, so a command could
+  // succeed (person approved) while the confirmation never reached the
+  // group (observed 2026-12-16).
+  private async sendGroupReplyWithRetry(
+    sock: WASocket,
+    jid: string,
+    msg: WAMessage,
+    text: string,
+    mentions?: string[]
+  ): Promise<void> {
+    const attempt = async () => {
+      const sent = await Promise.race([
+        sock.sendMessage(
+          jid,
+          { text, ...(mentions && mentions.length > 0 ? { mentions } : {}) },
+          { quoted: msg, useCachedGroupMetadata: true }
+        ),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Tempo limite ao enviar resposta no grupo.')), 15000)
+        ),
+      ]);
+      const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
+      if (sentId) {
+        const nowSent = Date.now();
+        this.pruneExpiredMap(this.botSentMsgIds, nowSent, 500);
+        this.botSentMsgIds.set(`${jid}:${sentId}`, nowSent + 2 * 60 * 1000);
+      }
+    };
+    await this.withGroupSendLock(jid, async () => {
+      try {
+        await attempt();
+      } catch (firstErr) {
+        this.addLog(
+          'warn',
+          `Resposta no grupo falhou, limpando caches e tentando de novo: ${(firstErr as Error).message}`
+        );
+        await this.clearGroupDeliveryCaches(jid).catch(() => {});
+        await this.getCachedGroupMetadata(jid, true).catch(() => undefined);
+        try {
+          await attempt();
+        } catch (secondErr) {
+          this.addLog(
+            'error',
+            `Não foi possível enviar resposta no grupo: ${(secondErr as Error).message}`
+          );
+        }
+      }
+    });
+  }
+
   private async handleAccessCommand(
     sock: WASocket,
     jid: string,
@@ -4727,19 +4778,7 @@ class WhatsAppBotManager extends EventEmitter {
     restText: string
   ): Promise<void> {
     const reply = async (text: string, mentions?: string[]) => {
-      await this.withGroupSendLock(jid, async () => {
-        const sent = await sock.sendMessage(
-          jid,
-          { text, ...(mentions && mentions.length > 0 ? { mentions } : {}) },
-          { quoted: msg, useCachedGroupMetadata: true }
-        );
-        const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
-        if (sentId) {
-          const nowSent = Date.now();
-          this.pruneExpiredMap(this.botSentMsgIds, nowSent, 500);
-          this.botSentMsgIds.set(`${jid}:${sentId}`, nowSent + 2 * 60 * 1000);
-        }
-      }).catch(() => {});
+      await this.sendGroupReplyWithRetry(sock, jid, msg, text, mentions);
     };
 
     // Cache-first: forcing a fresh groupMetadata query on every command
@@ -4872,19 +4911,7 @@ class WhatsAppBotManager extends EventEmitter {
     restText: string
   ): Promise<void> {
     const replyBan = async (text: string, mentions?: string[]) => {
-      await this.withGroupSendLock(jid, async () => {
-        const sent = await sock.sendMessage(
-          jid,
-          { text, ...(mentions && mentions.length > 0 ? { mentions } : {}) },
-          { quoted: msg, useCachedGroupMetadata: true }
-        );
-        const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
-        if (sentId) {
-          const nowSent = Date.now();
-          this.pruneExpiredMap(this.botSentMsgIds, nowSent, 500);
-          this.botSentMsgIds.set(`${jid}:${sentId}`, nowSent + 2 * 60 * 1000);
-        }
-      }).catch(() => {});
+      await this.sendGroupReplyWithRetry(sock, jid, msg, text, mentions);
     };
 
     let meta = await this.getCachedGroupMetadata(jid, false);
