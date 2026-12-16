@@ -1109,7 +1109,7 @@ class WhatsAppBotManager extends EventEmitter {
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
   private privateClearChain: Promise<unknown> = Promise.resolve();
   private lastPrivateClearAt = 0;
-  private welcomeBatchDelayMs = 3000;
+  private welcomeBatchDelayMs = 2000;
   private pendingWelcomeBatches = new Map<
     string,
     { jids: string[]; timer: NodeJS.Timeout; sock: WASocket; firstQueuedAt: number }
@@ -3827,7 +3827,7 @@ class WhatsAppBotManager extends EventEmitter {
 
       const firstQueuedAt = existingBatch?.firstQueuedAt || Date.now();
       const waitedMs = Date.now() - firstQueuedAt;
-      const delayMs = Math.max(0, Math.min(this.welcomeBatchDelayMs, 10000 - waitedMs));
+      const delayMs = Math.max(0, Math.min(this.welcomeBatchDelayMs, 5000 - waitedMs));
       const timer = setTimeout(() => {
         void this.flushPendingWelcomeBatch(groupJid);
       }, delayMs);
@@ -3882,20 +3882,40 @@ class WhatsAppBotManager extends EventEmitter {
     });
 
     try {
-      await this.withGroupSendLock(groupJid, async () => {
+      // Send directly, not behind the group send lock: a slow sticker
+      // delivery must never hold the welcome hostage. Timeout + one
+      // retry after clearing delivery caches.
+      const attemptWelcome = async () => {
         if (this.sock !== batch.sock || this.state !== 'connected') return;
-        const sent = await batch.sock.sendMessage(
-          groupJid,
-          { text, mentions },
-          { useCachedGroupMetadata: true }
-        );
+        const sent = await Promise.race([
+          batch.sock.sendMessage(
+            groupJid,
+            { text, mentions },
+            { useCachedGroupMetadata: true }
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Tempo limite ao enviar boas-vindas.')), 10000)
+          ),
+        ]);
         const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
         if (sentId) {
           const sentNow = Date.now();
           this.pruneExpiredMap(this.botSentMsgIds, sentNow, 500);
           this.botSentMsgIds.set(`${groupJid}:${sentId}`, sentNow + 2 * 60 * 1000);
         }
-      });
+      };
+      try {
+        await attemptWelcome();
+      } catch (firstErr) {
+        this.addLog(
+          'warn',
+          `Boas-vindas falharam, limpando caches e tentando de novo: ${(firstErr as Error).message}`,
+          groupName
+        );
+        await this.clearGroupDeliveryCaches(groupJid).catch(() => {});
+        await this.getCachedGroupMetadata(groupJid, true).catch(() => undefined);
+        await attemptWelcome();
+      }
 
       configStore.recordWelcome();
       this.addLog(
