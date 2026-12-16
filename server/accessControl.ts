@@ -39,6 +39,13 @@ export function normalizePhone(raw: string): string | null {
   // Brazilian number without country code: DDD + 8/9 digits
   if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
   if (digits.length < 12 || digits.length > 15) return null;
+  // Canonicalize Brazilian mobiles to the 9-digit form: WhatsApp mentions
+  // often carry the old 8-digit subscriber number (55 + DDD + 8 digits
+  // starting 6-9), while people type the 9-digit form on the site. Without
+  // this, !liberar @person never matches the pending request.
+  if (digits.startsWith('55') && digits.length === 12 && /[6-9]/.test(digits[4])) {
+    digits = `${digits.slice(0, 4)}9${digits.slice(4)}`;
+  }
   return digits;
 }
 
@@ -64,8 +71,15 @@ class AccessControlStore {
       if (!Array.isArray(parsed)) return;
       for (const rec of parsed) {
         if (rec && typeof rec.phone === 'string') {
-          this.people.set(rec.phone, {
+          // Canonicalize on load too, so records saved before the 9th-digit
+          // fix (or in the old 8-digit form) match new lookups.
+          const phone = normalizePhone(rec.phone) || rec.phone;
+          const existing = this.people.get(phone);
+          const rank = (s: PersonStatus) => (s === 'banned' ? 2 : s === 'approved' ? 1 : 0);
+          if (existing && rank(existing.status) >= rank(rec.status)) continue;
+          this.people.set(phone, {
             ...rec,
+            phone,
             history: Array.isArray(rec.history) ? rec.history.slice(-MAX_HISTORY) : [],
           });
         }
