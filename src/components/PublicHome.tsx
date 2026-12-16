@@ -145,7 +145,7 @@ function MaintenanceCountdown() {
     const tick = () => {
       const diff = target.getTime() - Date.now();
       if (diff <= 0) {
-        setRemaining('a qualquer momento');
+        setRemaining('00:00:00');
         return;
       }
       const totalSec = Math.floor(diff / 1000);
@@ -153,7 +153,7 @@ function MaintenanceCountdown() {
       const m = Math.floor((totalSec % 3600) / 60);
       const sec = totalSec % 60;
       const pad = (n: number) => String(n).padStart(2, '0');
-      setRemaining(h > 0 ? `${h}h ${pad(m)}min ${pad(sec)}s` : `${m}min ${pad(sec)}s`);
+      setRemaining(`${pad(h)}:${pad(m)}:${pad(sec)}`);
     };
     tick();
     const id = setInterval(tick, 1000);
@@ -651,7 +651,7 @@ export function PublicHome({
         className="pointer-events-none fixed inset-0 bg-[linear-gradient(180deg,rgba(10,8,25,0.32),rgba(10,8,25,0.45)_55%,rgba(8,8,14,0.82))]"
       />
       {/* Minimal Top Bar: Brand + ADM Gear only */}
-      <header className="relative z-10 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
+      <header className="relative z-50 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
           {publicState.botName || 'Neitan'}
         </span>
@@ -669,9 +669,26 @@ export function PublicHome({
 
       {/* Centered Single-Focus Dark Creator */}
       {!publicState.botOnline && (
-        <div className="relative z-20 mx-auto mt-4 w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-amber-300/40 bg-amber-500/20 px-4 py-3 text-center text-sm font-semibold text-amber-100 backdrop-blur-md">
-          🔧 Estamos em atualização. O bot volta às <strong>22:27</strong> — faltam{' '}
-          <MaintenanceCountdown />. Obrigado pela paciência!
+        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 text-center">
+          <p className="text-sm font-semibold uppercase tracking-[0.25em] text-amber-200/90 [text-shadow:0_2px_14px_rgba(0,0,0,0.6)]">
+            Estamos em atualização
+          </p>
+          <h2 className="font-display mt-4 text-3xl sm:text-4xl font-bold text-white text-balance [text-shadow:0_2px_18px_rgba(0,0,0,0.65)]">
+            O bot volta às 22:27
+          </h2>
+          <div className="mt-8 rounded-3xl border border-white/15 bg-[#121318]/70 px-8 py-6 backdrop-blur-md">
+            <div className="font-display text-5xl sm:text-6xl font-bold tabular-nums tracking-tight text-white">
+              <MaintenanceCountdown />
+            </div>
+            <div className="mt-2 flex justify-center gap-8 text-[11px] font-semibold uppercase tracking-widest text-zinc-300">
+              <span>horas</span>
+              <span>minutos</span>
+              <span>segundos</span>
+            </div>
+          </div>
+          <p className="mt-6 max-w-sm text-sm text-zinc-200 [text-shadow:0_1px_10px_rgba(0,0,0,0.7)]">
+            Obrigado pela paciência! Assim que voltar, você já pode fazer suas figurinhas com áudio.
+          </p>
         </div>
       )}
       <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[8dvh] pb-6 sm:pt-[6dvh]">
