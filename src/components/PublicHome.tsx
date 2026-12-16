@@ -601,9 +601,32 @@ export function PublicHome({
     'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
 
   return (
-    <div className="min-h-[100dvh] bg-[#09090B] text-zinc-100 flex flex-col bg-[radial-gradient(ellipse_75%_45%_at_50%_0%,rgba(37,99,235,0.14),transparent)]">
+    <div className="relative min-h-[100dvh] bg-[#09090B] text-zinc-100 flex flex-col overflow-hidden">
+      {/* Animated background: muted loop, poster first, hidden when the
+          visitor prefers reduced motion. */}
+      <img
+        src="/assets/fundo-poster.jpg"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 h-full w-full object-cover"
+      />
+      <video
+        src="/assets/fundo.mp4"
+        poster="/assets/fundo-poster.jpg"
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="auto"
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 bg-[linear-gradient(180deg,rgba(10,8,25,0.32),rgba(10,8,25,0.45)_55%,rgba(8,8,14,0.82))]"
+      />
       {/* Minimal Top Bar: Brand + ADM Gear only */}
-      <header className="h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
+      <header className="relative z-10 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
           {publicState.botName || 'Neitan'}
         </span>
@@ -620,13 +643,13 @@ export function PublicHome({
       </header>
 
       {/* Centered Single-Focus Dark Creator */}
-      <main className="flex-1 flex items-center justify-center px-4 py-3 sm:py-6">
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-3 sm:py-6">
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance [text-shadow:0_2px_14px_rgba(0,0,0,0.55)]">
               {publicState.siteTitle || 'Crie figurinhas com áudio'}
             </h1>
-            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+            <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed [text-shadow:0_1px_8px_rgba(0,0,0,0.65)]">
               {publicState.siteDescription ||
                 'Envie um vídeo ou cole um link do TikTok, Instagram ou X para fazer sua figurinha com áudio.'}
             </p>
@@ -654,7 +677,7 @@ export function PublicHome({
           {accessState !== 'granted' ? (
             <form
               onSubmit={handleAccessSubmit}
-              className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+              className="bg-[#121318]/80 backdrop-blur-md border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
             >
               <div className="space-y-1.5">
                 <h2 className="font-display text-lg font-bold text-white">Entrar com seu número</h2>
@@ -713,7 +736,7 @@ export function PublicHome({
           ) : (
           <form
             onSubmit={handleSubmit}
-            className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+            className="bg-[#121318]/80 backdrop-blur-md border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
           >
             {isMaintenancePaused && (
               <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl bg-amber-950/55 border border-amber-700/70 text-xs text-amber-100 leading-relaxed">
@@ -1011,8 +1034,8 @@ export function PublicHome({
         </div>
       </main>
 
-      <footer className="py-3 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center shrink-0">
-        <p className="text-[11px] text-zinc-500 tracking-wide">
+      <footer className="relative z-10 py-3 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center shrink-0">
+        <p className="text-[11px] text-zinc-400 tracking-wide">
           © {new Date().getFullYear()} {publicState.botName || 'Neitan'} · Todos os direitos reservados
         </p>
       </footer>
