@@ -1109,10 +1109,10 @@ class WhatsAppBotManager extends EventEmitter {
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
   private privateClearChain: Promise<unknown> = Promise.resolve();
   private lastPrivateClearAt = 0;
-  private welcomeBatchDelayMs = 6000;
+  private welcomeBatchDelayMs = 3000;
   private pendingWelcomeBatches = new Map<
     string,
-    { jids: string[]; timer: NodeJS.Timeout; sock: WASocket }
+    { jids: string[]; timer: NodeJS.Timeout; sock: WASocket; firstQueuedAt: number }
   >();
   private recentWelcomedParticipants = new Map<string, number>();
   private knownNewsletterJids = new Set<string>();
@@ -3819,16 +3819,20 @@ class WhatsAppBotManager extends EventEmitter {
           jids: mergedJids,
           timer: setTimeout(() => {}, 0),
           sock,
+          firstQueuedAt: existingBatch?.firstQueuedAt || Date.now(),
         });
         await this.flushPendingWelcomeBatch(groupJid);
         return;
       }
 
+      const firstQueuedAt = existingBatch?.firstQueuedAt || Date.now();
+      const waitedMs = Date.now() - firstQueuedAt;
+      const delayMs = Math.max(0, Math.min(this.welcomeBatchDelayMs, 10000 - waitedMs));
       const timer = setTimeout(() => {
         void this.flushPendingWelcomeBatch(groupJid);
-      }, this.welcomeBatchDelayMs);
+      }, delayMs);
       timer.unref();
-      this.pendingWelcomeBatches.set(groupJid, { jids: mergedJids, timer, sock });
+      this.pendingWelcomeBatches.set(groupJid, { jids: mergedJids, timer, sock, firstQueuedAt });
     } catch (err) {
       this.addLog('error', `Erro ao atualizar lista de participantes: ${(err as Error).message}`);
     }
