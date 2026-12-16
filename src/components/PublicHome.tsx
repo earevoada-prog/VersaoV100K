@@ -13,7 +13,15 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { fetchPublicJob, submitPublicSticker, submitUploadedSticker } from '../api';
+import {
+  fetchPublicJob,
+  getAccessToken,
+  requestAccess,
+  setAccessToken,
+  submitPublicSticker,
+  submitUploadedSticker,
+  verifyAccessToken,
+} from '../api';
 import type { PublicDashboardState, PublicWebJobStatus } from '../types';
 
 interface PublicHomeProps {
@@ -152,6 +160,50 @@ export function PublicHome({
     }
   });
   const [trackedJob, setTrackedJob] = useState<PublicWebJobStatus | null>(null);
+  const [accessState, setAccessState] = useState<'checking' | 'locked' | 'granted'>('checking');
+  const [accessPhone, setAccessPhone] = useState('');
+  const [accessStatus, setAccessStatus] = useState<'pending' | 'approved' | 'banned' | 'claimed' | null>(null);
+  const [accessGroupLink, setAccessGroupLink] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [accessBusy, setAccessBusy] = useState(false);
+
+  useEffect(() => {
+    if (!getAccessToken()) {
+      setAccessState('locked');
+      return;
+    }
+    verifyAccessToken()
+      .then(() => setAccessState('granted'))
+      .catch(() => {
+        setAccessToken(null);
+        setAccessState('locked');
+      });
+  }, []);
+
+  const handleAccessSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (accessBusy) return;
+    setAccessBusy(true);
+    setAccessError(null);
+    try {
+      const result = await requestAccess(accessPhone.trim());
+      setAccessGroupLink(result.groupLink || null);
+      if (result.status === 'approved' && result.token) {
+        setAccessToken(result.token);
+        setAccessState('granted');
+        setAccessStatus('approved');
+      } else if (result.status === 'approved' && result.claimed) {
+        setAccessStatus('claimed');
+      } else {
+        setAccessStatus(result.status);
+      }
+    } catch (err) {
+      setAccessError(err instanceof Error ? err.message : 'Não foi possível entrar agora.');
+    } finally {
+      setAccessBusy(false);
+    }
+  };
+
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
@@ -586,6 +638,66 @@ export function PublicHome({
             )}
           </div>
 
+          {accessState !== 'granted' ? (
+            <form
+              onSubmit={handleAccessSubmit}
+              className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+            >
+              <div className="space-y-1.5">
+                <h2 className="font-display text-lg font-bold text-white">Entrar com seu número</h2>
+                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                  Coloque o número do seu WhatsApp. Se ainda não estiver liberado, peça liberação no grupo e aguarde o administrador liberar.
+                </p>
+              </div>
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={accessPhone}
+                onChange={(e) => setAccessPhone(e.target.value)}
+                placeholder="+55 16 99789-4643"
+                className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
+              />
+              {accessError && (
+                <p className="text-xs text-red-300 bg-red-950/50 border border-red-800/60 rounded-xl px-3.5 py-3">{accessError}</p>
+              )}
+              {accessStatus === 'pending' && (
+                <div className="space-y-3">
+                  <p className="text-xs sm:text-sm text-amber-100 bg-amber-950/55 border border-amber-700/70 rounded-xl px-3.5 py-3 leading-relaxed">
+                    Pedido registrado e aguardando liberação. Entre no grupo e peça para o administrador te liberar. Depois volte aqui e aperte Entrar de novo.
+                  </p>
+                  {accessGroupLink && (
+                    <a
+                      href={accessGroupLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block w-full text-center px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors"
+                    >
+                      Peça liberação no grupo
+                    </a>
+                  )}
+                </div>
+              )}
+              {accessStatus === 'banned' && (
+                <p className="text-xs sm:text-sm text-red-200 bg-red-950/55 border border-red-800/70 rounded-xl px-3.5 py-3 leading-relaxed">
+                  Este número está banido e não pode fazer figurinhas.
+                </p>
+              )}
+              {accessStatus === 'claimed' && (
+                <p className="text-xs sm:text-sm text-zinc-200 bg-zinc-900 border border-zinc-700 rounded-xl px-3.5 py-3 leading-relaxed">
+                  Este número já está liberado em outro aparelho. Fale com o administrador no grupo para liberar este aparelho.
+                </p>
+              )}
+              <button
+                type="submit"
+                disabled={accessBusy || accessState === 'checking' || !accessPhone.trim()}
+                className="w-full px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
+              >
+                {accessBusy || accessState === 'checking' ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                Entrar
+              </button>
+            </form>
+          ) : (
           <form
             onSubmit={handleSubmit}
             className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
@@ -882,6 +994,7 @@ export function PublicHome({
               </div>
             )}
           </form>
+          )}
         </div>
       </main>
 

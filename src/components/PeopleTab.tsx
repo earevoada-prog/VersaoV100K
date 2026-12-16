@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Undo2, Users } from 'lucide-react';
+import { fetchPeople, personAction, type PersonView } from '../api';
+
+interface PeopleTabProps {
+  adminToken: string;
+}
+
+function formatDate(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+const STATUS_LABEL: Record<PersonView['status'], { label: string; className: string }> = {
+  pending: { label: 'Pendente', className: 'bg-amber-950/60 text-amber-200 border-amber-700/60' },
+  approved: { label: 'Liberado', className: 'bg-emerald-950/60 text-emerald-200 border-emerald-700/60' },
+  banned: { label: 'Banido', className: 'bg-red-950/60 text-red-200 border-red-800/60' },
+};
+
+export function PeopleTab({ adminToken }: PeopleTabProps) {
+  const [people, setPeople] = useState<PersonView[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyPhone, setBusyPhone] = useState<string | null>(null);
+  const [openPhone, setOpenPhone] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await fetchPeople(adminToken);
+      setPeople(data.people);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível carregar as pessoas.');
+    } finally {
+      setLoading(false);
+    }
+  }, [adminToken]);
+
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), 15000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const act = async (phone: string, action: 'approve' | 'ban' | 'unban' | 'remove') => {
+    setBusyPhone(phone);
+    try {
+      await personAction(adminToken, phone, action);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível concluir a ação.');
+    } finally {
+      setBusyPhone(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-2">
+        <h2 className="font-display text-base font-bold text-white inline-flex items-center gap-2">
+          <Users className="w-4 h-4 text-blue-400" /> Pessoas e liberação
+        </h2>
+        <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+          Quem entra no site com o número fica <strong className="text-zinc-200">pendente</strong> até você liberar no
+          grupo com <code className="text-zinc-200">!liberar @pessoa</code>. Figurinha errada?{' '}
+          <code className="text-zinc-200">!banir @pessoa</code> no grupo, ou use os botões aqui. Toque numa pessoa para
+          ver o histórico de links que ela usou.
+        </p>
+        <p className="text-[11px] text-zinc-500">
+          A lista fica no disco temporário do Render: a cada atualização do bot, as liberações zeram e o pessoal pede
+          de novo.
+        </p>
+      </div>
+
+      {error && (
+        <p className="text-xs text-red-300 bg-red-950/50 border border-red-800/60 rounded-xl px-3.5 py-3">{error}</p>
+      )}
+
+      {loading ? (
+        <div className="flex items-center gap-2 text-zinc-400 text-sm py-8 justify-center">
+          <Loader2 className="w-4 h-4 animate-spin" /> Carregando pessoas...
+        </div>
+      ) : people.length === 0 ? (
+        <p className="text-sm text-zinc-400 text-center py-8">
+          Ninguém pediu liberação ainda. Quando alguém colocar o número no site, aparece aqui como pendente.
+        </p>
+      ) : (
+        <div className="space-y-2.5">
+          {people.map((person) => {
+            const status = STATUS_LABEL[person.status];
+            const open = openPhone === person.phone;
+            return (
+              <div key={person.phone} className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-4 space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setOpenPhone(open ? null : person.phone)}
+                  className="w-full flex items-center justify-between gap-3 text-left"
+                >
+                  <span className="min-w-0">
+                    <span className="block font-mono text-sm font-semibold text-white truncate">{person.phone}</span>
+                    <span className="block text-[11px] text-zinc-500 mt-0.5">
+                      {person.stickersCount} figurinha{person.stickersCount === 1 ? '' : 's'} · última{' '}
+                      {formatDate(person.lastUsedAt)} · pediu {formatDate(person.requestedAt)}
+                    </span>
+                  </span>
+                  <span className={`shrink-0 text-[11px] font-semibold px-2.5 py-1 rounded-full border ${status.className}`}>
+                    {status.label}
+                  </span>
+                </button>
+
+                {open && (
+                  <div className="space-y-2 border-t border-zinc-800 pt-3">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-zinc-500">
+                      Histórico (links usados)
+                    </p>
+                    {person.history.length === 0 ? (
+                      <p className="text-xs text-zinc-500">Nenhuma figurinha registrada ainda.</p>
+                    ) : (
+                      <ul className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                        {person.history.map((entry, idx) => (
+                          <li key={`${entry.at}-${idx}`} className="flex items-start gap-2 text-xs">
+                            <span className="text-zinc-500 shrink-0 inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3" /> {formatDate(entry.at)}
+                            </span>
+                            {entry.kind === 'link' && entry.url ? (
+                              <a
+                                href={entry.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-400 hover:text-blue-300 break-all inline-flex items-start gap-1"
+                              >
+                                <span className="break-all">{entry.url}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
+                              </a>
+                            ) : (
+                              <span className="text-zinc-400">Vídeo enviado pelo aparelho (sem link)</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {person.status !== 'approved' && (
+                    <button
+                      type="button"
+                      disabled={busyPhone === person.phone}
+                      onClick={() => void act(person.phone, 'approve')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Liberar
+                    </button>
+                  )}
+                  {person.status !== 'banned' ? (
+                    <button
+                      type="button"
+                      disabled={busyPhone === person.phone}
+                      onClick={() => void act(person.phone, 'ban')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-xs font-semibold"
+                    >
+                      <Ban className="w-3.5 h-3.5" /> Banir
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={busyPhone === person.phone}
+                      onClick={() => void act(person.phone, 'unban')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-white text-xs font-semibold"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" /> Desbanir
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyPhone === person.phone}
+                    onClick={() => void act(person.phone, 'remove')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 disabled:opacity-50 text-zinc-300 text-xs font-semibold"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Apagar
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

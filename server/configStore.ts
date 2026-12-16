@@ -140,7 +140,7 @@ export const DEFAULT_CONFIG: BotConfig = {
     sticker: ['fig', 'f', 's', 'video'],
     menu: ['menu', 'ajuda'],
     activate: ['ativar', 'canal'],
-    ban: ['ban', 'banir', 'kick'],
+    ban: ['ban', 'kick'],
   },
   optimization: {
     maxDurationSec: 10,

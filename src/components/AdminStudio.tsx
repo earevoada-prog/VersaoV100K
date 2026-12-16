@@ -25,12 +25,14 @@ import {
 } from './ConnectionTab';
 import { ErrorsTab } from './ErrorsTab';
 import { GroupsWelcomeTab } from './GroupsWelcomeTab';
+import { PeopleTab } from './PeopleTab';
 import { RenderOptTab } from './RenderOptTab';
 
-export type AdminTabId = 'connection' | 'groups' | 'commands' | 'errors' | 'render';
+export type AdminTabId = 'connection' | 'people' | 'groups' | 'commands' | 'errors' | 'render';
 
 const NAV_ITEMS: Array<{ id: AdminTabId; label: string; icon: typeof QrCode }> = [
   { id: 'connection', label: 'Conexão e Fila', icon: QrCode },
+  { id: 'people', label: 'Pessoas', icon: Users },
   { id: 'groups', label: 'Site, Canal e Boas-vindas', icon: Users },
   { id: 'commands', label: 'Comandos e Senha', icon: Terminal },
   { id: 'errors', label: 'Erros', icon: AlertTriangle },
@@ -345,6 +347,7 @@ export default function AdminStudio({
               onStateUpdate={onStateUpdate}
             />
           )}
+          {activeTab === 'people' && <PeopleTab adminToken={adminToken} />}
           {activeTab === 'groups' && (
             <GroupsWelcomeTab
               adminToken={adminToken}

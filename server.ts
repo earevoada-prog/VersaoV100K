@@ -16,6 +16,7 @@ import {
   requireAdmin,
   verifyAdminPasscode,
 } from './server/adminAuth.ts';
+import { accessControl, formatPhone, normalizePhone } from './server/accessControl.ts';
 import { configStore, type BotConfig } from './server/configStore.ts';
 import { resolveSafeTempPath, validateUploadedMediaFile } from './server/security.ts';
 import { stickerJobQueue } from './server/stickerEngine.ts';
@@ -194,11 +195,42 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json(job);
   });
 
+  app.post('/api/public/access/request', (req, res) => {
+    const phone = normalizePhone(typeof req.body?.phone === 'string' ? req.body.phone : '');
+    if (!phone) {
+      res.status(400).json({ error: 'Número inválido. Use o formato +55 16 99789-4643.' });
+      return;
+    }
+    const result = accessControl.requestAccess(phone);
+    res.json({
+      status: result.status,
+      phone: formatPhone(phone),
+      ...(result.token ? { token: result.token } : {}),
+      ...(result.claimed ? { claimed: true } : {}),
+      groupLink: configStore.get().welcomeGroupInviteLink,
+    });
+  });
+
+  app.get('/api/public/access/verify', (req, res) => {
+    const person = accessControl.verifyToken(req.header('x-access-token'));
+    if (!person) {
+      res.status(401).json({ error: 'Acesso não liberado.' });
+      return;
+    }
+    res.json({ ok: true, phone: formatPhone(person.phone) });
+  });
+
   app.post('/api/public/stickers', (req, res) => {
+    const person = accessControl.verifyToken(req.header('x-access-token'));
+    if (!person) {
+      res.status(401).json({
+        error: 'Acesso não liberado. Entre com seu número e peça liberação no grupo.',
+      });
+      return;
+    }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     const withAudio = true;
-    const requesterName =
-      typeof req.body?.requesterName === 'string' ? req.body.requesterName.trim() : undefined;
+    const requesterName = formatPhone(person.phone);
 
     if (!url) {
       res.status(400).json({ error: 'Cole o link do Instagram, TikTok ou X (Twitter).' });
@@ -212,6 +244,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         requesterName,
         clientIp: req.ip || 'public',
       });
+      accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'link', url });
       res.status(202).json({
         job,
         state: buildPublicStatePayload(),
@@ -240,6 +273,13 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   }
 
   app.post('/api/public/stickers/upload', (req, res) => {
+    const person = accessControl.verifyToken(req.header('x-access-token'));
+    if (!person) {
+      res.status(401).json({
+        error: 'Acesso não liberado. Entre com seu número e peça liberação no grupo.',
+      });
+      return;
+    }
     uploadMedia.single('media')(req, res, async (uploadErr: unknown) => {
       if (uploadErr) {
         if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
@@ -273,8 +313,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
 
         const withAudio = true;
 
-        const requesterName =
-      typeof req.body?.requesterName === 'string' ? req.body.requesterName.trim() : undefined;
+        const requesterName = formatPhone(person.phone);
 
         const job = whatsappBot.submitUploadedStickerJob({
           filePath: uploadedFile.path,
@@ -287,6 +326,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
           clientIp: req.ip || 'public',
         });
         handoffSucceeded = true;
+        accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'upload' });
   
         res.status(202).json({
           job,
@@ -365,6 +405,49 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
 
   app.get('/api/admin/state', requireAdmin, (_req, res) => {
     res.json(buildAdminStatePayload());
+  });
+
+  app.get('/api/admin/people', requireAdmin, (_req, res) => {
+    res.json({
+      people: accessControl.list().map((person) => ({
+        phone: formatPhone(person.phone),
+        status: person.status,
+        requestedAt: person.requestedAt,
+        approvedAt: person.approvedAt,
+        bannedAt: person.bannedAt,
+        lastUsedAt: person.lastUsedAt,
+        stickersCount: person.stickersCount,
+        history: [...person.history].reverse(),
+      })),
+    });
+  });
+
+  app.post('/api/admin/people/:phone/approve', requireAdmin, (req, res) => {
+    const phone = normalizePhone(req.params.phone || '');
+    if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }
+    accessControl.approveManual(phone);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/people/:phone/ban', requireAdmin, (req, res) => {
+    const phone = normalizePhone(req.params.phone || '');
+    if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }
+    accessControl.ban(phone);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/admin/people/:phone/unban', requireAdmin, (req, res) => {
+    const phone = normalizePhone(req.params.phone || '');
+    if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }
+    accessControl.unban(phone);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/people/:phone', requireAdmin, (req, res) => {
+    const phone = normalizePhone(req.params.phone || '');
+    if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }
+    accessControl.remove(phone);
+    res.json({ ok: true });
   });
 
   app.delete('/api/admin/errors', requireAdmin, (_req, res) => {

@@ -22,6 +22,7 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
+import { accessControl, formatPhone, normalizePhone } from './accessControl.ts';
 import { configStore, DEFAULT_WELCOME_MESSAGE, type ChannelConfig, type StickerFraming } from './configStore.ts';
 import {
   createFastSignalKeyStore,
@@ -4628,6 +4629,152 @@ class WhatsAppBotManager extends EventEmitter {
     return { sentAudio: willSendAudio };
   }
 
+  private async handleAccessCommand(
+    sock: WASocket,
+    jid: string,
+    msg: WAMessage,
+    matchedPrefix: string,
+    cmd: string,
+    restText: string
+  ): Promise<void> {
+    const reply = async (text: string, mentions?: string[]) => {
+      await this.withGroupSendLock(jid, async () => {
+        const sent = await sock.sendMessage(
+          jid,
+          { text, ...(mentions && mentions.length > 0 ? { mentions } : {}) },
+          { quoted: msg, useCachedGroupMetadata: true }
+        );
+        const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
+        if (sentId) {
+          const nowSent = Date.now();
+          this.pruneExpiredMap(this.botSentMsgIds, nowSent, 500);
+          this.botSentMsgIds.set(`${jid}:${sentId}`, nowSent + 2 * 60 * 1000);
+        }
+      }).catch(() => {});
+    };
+
+    let meta = await this.getCachedGroupMetadata(jid, true);
+    if (!meta && typeof sock.groupFetchAllParticipating === 'function') {
+      const allGroups = await sock.groupFetchAllParticipating().catch(() => null);
+      if (allGroups && allGroups[jid]) {
+        meta = allGroups[jid];
+        this.setCachedGroupMetadata(meta);
+      }
+    }
+    if (!meta) meta = await this.getCachedGroupMetadata(jid, false);
+    if (!meta) {
+      await reply('Não consegui consultar o grupo agora. Tente de novo em instantes.');
+      return;
+    }
+
+    // Only group admins (or the owner account itself) can liberar/banir.
+    const senderKey = msg.key as {
+      participant?: string | null;
+      participantAlt?: string | null;
+      fromMe?: boolean | null;
+    };
+    let senderIsAdmin = false;
+    if (senderKey.fromMe) {
+      senderIsAdmin = this.isBotParticipantInGroup(sock, meta).isAdmin;
+    } else {
+      const senderParticipant = this.findGroupParticipant(meta, [
+        senderKey.participant,
+        senderKey.participantAlt,
+      ]);
+      senderIsAdmin =
+        senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
+    }
+    if (!senderIsAdmin) {
+      await reply(`Apenas administradores (ADM) do grupo podem usar *${matchedPrefix}${cmd}*.`);
+      return;
+    }
+
+    // Resolve target phone from mention, typed number, or quoted message.
+    const ctx = extractMessageContextInfo(msg);
+    const mentionedJids = Array.isArray(ctx?.mentionedJid)
+      ? ctx.mentionedJid.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      : [];
+    let phone: string | null = null;
+    let mentionJid: string | undefined;
+    const candidates: string[] = [...mentionedJids];
+    if (candidates.length === 0) {
+      const typed = restText.match(/(?:^|[\s@+])(\d{8,15})(?=$|[\s,.;:!?)])/);
+      if (typed?.[1]) candidates.push(typed[1]);
+    }
+    if (candidates.length === 0 && ctx?.participant) candidates.push(ctx.participant);
+
+    for (const candidate of candidates) {
+      const participant = this.findGroupParticipant(meta, [candidate], true);
+      const rawPhone =
+        participant?.phoneNumber ||
+        (candidate.endsWith('@s.whatsapp.net') ? candidate : '') ||
+        (/^\d{8,15}$/.test(candidate) ? candidate : '');
+      const normalized = rawPhone ? normalizePhone(this.extractJidUserPart(rawPhone)) : null;
+      if (normalized) {
+        phone = normalized;
+        mentionJid = participant?.id || candidate;
+        break;
+      }
+    }
+
+    if (!phone) {
+      await reply(
+        `Marque a pessoa com *@* (ex: *${matchedPrefix}${cmd} @pessoa*) para eu identificar o número dela.`
+      );
+      return;
+    }
+
+    const label = `@${phone}`;
+    const mentions = mentionJid ? [mentionJid] : undefined;
+
+    if (cmd === 'liberar') {
+      const result = accessControl.approve(phone);
+      if (result === 'approved') {
+        this.addLog('info', `Acesso liberado para ${formatPhone(phone)} via ${matchedPrefix}liberar.`, meta.subject || jid);
+        await reply(
+          `✅ ${label} liberado(a)! Agora é só voltar no site, colocar o número e apertar *Entrar* para fazer figurinhas.`,
+          mentions
+        );
+      } else if (result === 'already') {
+        await reply(`ℹ️ ${label} já está liberado(a) para fazer figurinhas.`, mentions);
+      } else if (result === 'banned') {
+        await reply(
+          `⛔ ${label} está banido(a) das figurinhas. Para desfazer, use *${matchedPrefix}desbanir @pessoa*.`,
+          mentions
+        );
+      } else {
+        await reply(
+          `⚠️ ${label} não tem pedido pendente no site, então não liberei. Peça para a pessoa entrar no site, colocar o número dela e apertar *Entrar* primeiro.`,
+          mentions
+        );
+      }
+      return;
+    }
+
+    if (cmd === 'banir') {
+      accessControl.ban(phone);
+      this.addLog('warn', `Acesso banido para ${formatPhone(phone)} via ${matchedPrefix}banir.`, meta.subject || jid);
+      await reply(
+        `⛔ ${label} foi banido(a) e não faz mais figurinhas pelo site. Para desfazer: *${matchedPrefix}desbanir @pessoa*.`,
+        mentions
+      );
+      return;
+    }
+
+    // desbanir
+    const result = accessControl.unban(phone);
+    if (result === 'pending') {
+      await reply(
+        `✅ Banimento de ${label} removido. O pedido voltou para pendente: use *${matchedPrefix}liberar @pessoa* para liberar de novo.`,
+        mentions
+      );
+    } else if (result === 'not_banned') {
+      await reply(`ℹ️ ${label} não está banido(a).`, mentions);
+    } else {
+      await reply(`ℹ️ ${label} não tem cadastro no site.`, mentions);
+    }
+  }
+
   private async handleBanCommand(
     sock: WASocket,
     jid: string,
@@ -4916,9 +5063,17 @@ class WhatsAppBotManager extends EventEmitter {
     const cmd = (parts[0] || '').toLowerCase();
     if (!cmd) return;
 
-    const banCommands = Array.isArray(cfg.commands.ban) && cfg.commands.ban.length > 0
+    // People control: !liberar / !banir / !desbanir @person (group admins only).
+    // !banir blocks sticker creation on the site; it does not remove from group.
+    if (cmd === 'liberar' || cmd === 'banir' || cmd === 'desbanir') {
+      await this.handleAccessCommand(sock, jid, msg, matchedPrefix, cmd, parts.slice(1).join(' '));
+      return;
+    }
+
+    const banCommands = (Array.isArray(cfg.commands.ban) && cfg.commands.ban.length > 0
       ? cfg.commands.ban
-      : ['ban', 'banir', 'kick'];
+      : ['ban', 'kick']
+    ).filter((c) => c !== 'banir');
     const isBanCmd = banCommands.includes(cmd);
 
     // !ban works in ANY group where the sender and bot are admins (even outside targetGroupJid)

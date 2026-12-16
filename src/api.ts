@@ -40,6 +40,79 @@ export async function fetchPublicState() {
   return apiFetch<PublicDashboardState>('/api/public/state');
 }
 
+const ACCESS_TOKEN_KEY = 'zapsticker_access_token';
+
+export function getAccessToken(): string | null {
+  try {
+    return localStorage.getItem(ACCESS_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAccessToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(ACCESS_TOKEN_KEY, token);
+    else localStorage.removeItem(ACCESS_TOKEN_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export interface AccessRequestResult {
+  status: 'pending' | 'approved' | 'banned';
+  phone: string;
+  token?: string;
+  claimed?: boolean;
+  groupLink?: string;
+}
+
+export async function requestAccess(phone: string) {
+  return apiFetch<AccessRequestResult>('/api/public/access/request', {
+    method: 'POST',
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export async function verifyAccessToken() {
+  const token = getAccessToken();
+  if (!token) throw new ApiError('Acesso não liberado.', 401);
+  return apiFetch<{ ok: boolean; phone: string }>('/api/public/access/verify', {
+    headers: { 'x-access-token': token },
+  });
+}
+
+export interface PersonView {
+  phone: string;
+  status: 'pending' | 'approved' | 'banned';
+  requestedAt: string;
+  approvedAt: string | null;
+  bannedAt: string | null;
+  lastUsedAt: string | null;
+  stickersCount: number;
+  history: Array<{ at: string; kind: 'link' | 'upload'; url?: string }>;
+}
+
+export async function fetchPeople(adminToken: string) {
+  return apiFetch<{ people: PersonView[] }>('/api/admin/people', {}, adminToken);
+}
+
+export async function personAction(
+  adminToken: string,
+  phone: string,
+  action: 'approve' | 'ban' | 'unban' | 'remove'
+) {
+  const encoded = encodeURIComponent(phone);
+  if (action === 'remove') {
+    return apiFetch<{ ok: boolean }>(`/api/admin/people/${encoded}`, { method: 'DELETE' }, adminToken);
+  }
+  return apiFetch<{ ok: boolean }>(
+    `/api/admin/people/${encoded}/${action}`,
+    { method: 'POST', body: JSON.stringify({}) },
+    adminToken
+  );
+}
+
 export async function submitPublicSticker(payload: {
   url: string;
   withAudio: boolean;
@@ -47,6 +120,7 @@ export async function submitPublicSticker(payload: {
 }) {
   return apiFetch<{ job: PublicWebJobStatus; state: PublicDashboardState }>('/api/public/stickers', {
     method: 'POST',
+    headers: { 'x-access-token': getAccessToken() || '' },
     body: JSON.stringify(payload),
   });
 }
@@ -67,6 +141,7 @@ export function submitUploadedSticker(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/public/stickers/upload');
+    xhr.setRequestHeader('x-access-token', getAccessToken() || '');
     xhr.timeout = 90000;
 
     xhr.upload.onprogress = (ev) => {

@@ -1,0 +1,238 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// People control for the sticker site (lightweight, text only):
+// person enters phone on the site -> pending -> admin runs !liberar @person
+// in the WhatsApp group -> approved (device token issued on next "Entrar").
+// !banir @person blocks sticker creation; !desbanir undoes it.
+// History keeps only date + source link (or "upload"), never the video file.
+// Stored on the ephemeral disk: a deploy resets approvals (by design).
+
+export type PersonStatus = 'pending' | 'approved' | 'banned';
+
+export interface PersonHistoryEntry {
+  at: string;
+  kind: 'link' | 'upload';
+  url?: string;
+}
+
+export interface PersonRecord {
+  phone: string; // digits only, with country code
+  status: PersonStatus;
+  tokenHash: string | null;
+  requestedAt: string;
+  approvedAt: string | null;
+  bannedAt: string | null;
+  lastUsedAt: string | null;
+  stickersCount: number;
+  history: PersonHistoryEntry[];
+}
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const STORE_PATH = path.join(DATA_DIR, 'people.json');
+const MAX_HISTORY = 50;
+
+export function normalizePhone(raw: string): string | null {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  // Brazilian number without country code: DDD + 8/9 digits
+  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
+  if (digits.length < 12 || digits.length > 15) return null;
+  return digits;
+}
+
+export function formatPhone(phone: string): string {
+  return `+${phone}`;
+}
+
+function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+class AccessControlStore {
+  private people = new Map<string, PersonRecord>();
+
+  constructor() {
+    this.load();
+  }
+
+  private load(): void {
+    try {
+      if (!fs.existsSync(STORE_PATH)) return;
+      const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf-8')) as PersonRecord[];
+      if (!Array.isArray(parsed)) return;
+      for (const rec of parsed) {
+        if (rec && typeof rec.phone === 'string') {
+          this.people.set(rec.phone, {
+            ...rec,
+            history: Array.isArray(rec.history) ? rec.history.slice(-MAX_HISTORY) : [],
+          });
+        }
+      }
+    } catch {
+      // Corrupt store: start empty rather than crash the bot.
+      this.people.clear();
+    }
+  }
+
+  private save(): void {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = `${STORE_PATH}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify([...this.people.values()]), 'utf-8');
+      fs.renameSync(tmp, STORE_PATH);
+    } catch {
+      // Ephemeral disk write failure should not break sticker jobs.
+    }
+  }
+
+  get(phone: string): PersonRecord | null {
+    return this.people.get(phone) || null;
+  }
+
+  list(): PersonRecord[] {
+    return [...this.people.values()].sort((a, b) =>
+      (b.lastUsedAt || b.requestedAt).localeCompare(a.lastUsedAt || a.requestedAt)
+    );
+  }
+
+  // Site "Entrar": creates a pending request, or reports current status.
+  // Approved + no device claimed yet -> issues the device token (once).
+  requestAccess(phone: string): { status: PersonStatus; token?: string; claimed?: boolean } {
+    let rec = this.people.get(phone);
+    if (!rec) {
+      rec = {
+        phone,
+        status: 'pending',
+        tokenHash: null,
+        requestedAt: new Date().toISOString(),
+        approvedAt: null,
+        bannedAt: null,
+        lastUsedAt: null,
+        stickersCount: 0,
+        history: [],
+      };
+      this.people.set(phone, rec);
+      this.save();
+      return { status: 'pending' };
+    }
+    if (rec.status === 'approved') {
+      if (!rec.tokenHash) {
+        const token = crypto.randomBytes(32).toString('hex');
+        rec.tokenHash = hashToken(token);
+        this.save();
+        return { status: 'approved', token };
+      }
+      return { status: 'approved', claimed: true };
+    }
+    if (rec.status === 'pending') {
+      rec.requestedAt = new Date().toISOString();
+      this.save();
+    }
+    return { status: rec.status };
+  }
+
+  verifyToken(token: string | undefined | null): PersonRecord | null {
+    if (!token) return null;
+    const hash = hashToken(token);
+    for (const rec of this.people.values()) {
+      if (rec.tokenHash === hash) {
+        return rec.status === 'approved' ? rec : null;
+      }
+    }
+    return null;
+  }
+
+  // Group command !liberar: only approves if a pending request exists.
+  approve(phone: string): 'approved' | 'already' | 'not_pending' | 'banned' {
+    const rec = this.people.get(phone);
+    if (!rec) return 'not_pending';
+    if (rec.status === 'approved') return 'already';
+    if (rec.status === 'banned') return 'banned';
+    rec.status = 'approved';
+    rec.approvedAt = new Date().toISOString();
+    rec.tokenHash = null; // device claims on next site entry
+    this.save();
+    return 'approved';
+  }
+
+  // Admin panel manual approve (creates the record if needed).
+  approveManual(phone: string): PersonRecord {
+    let rec = this.people.get(phone);
+    if (!rec) {
+      rec = {
+        phone,
+        status: 'pending',
+        tokenHash: null,
+        requestedAt: new Date().toISOString(),
+        approvedAt: null,
+        bannedAt: null,
+        lastUsedAt: null,
+        stickersCount: 0,
+        history: [],
+      };
+      this.people.set(phone, rec);
+    }
+    rec.status = 'approved';
+    rec.approvedAt = new Date().toISOString();
+    rec.bannedAt = null;
+    rec.tokenHash = null;
+    this.save();
+    return rec;
+  }
+
+  ban(phone: string): PersonRecord {
+    let rec = this.people.get(phone);
+    if (!rec) {
+      rec = {
+        phone,
+        status: 'banned',
+        tokenHash: null,
+        requestedAt: new Date().toISOString(),
+        approvedAt: null,
+        bannedAt: new Date().toISOString(),
+        lastUsedAt: null,
+        stickersCount: 0,
+        history: [],
+      };
+      this.people.set(phone, rec);
+    } else {
+      rec.status = 'banned';
+      rec.bannedAt = new Date().toISOString();
+      rec.tokenHash = null;
+    }
+    this.save();
+    return rec;
+  }
+
+  unban(phone: string): 'pending' | 'not_banned' | 'unknown' {
+    const rec = this.people.get(phone);
+    if (!rec) return 'unknown';
+    if (rec.status !== 'banned') return 'not_banned';
+    rec.status = 'pending';
+    rec.bannedAt = null;
+    rec.tokenHash = null;
+    rec.requestedAt = new Date().toISOString();
+    this.save();
+    return 'pending';
+  }
+
+  remove(phone: string): boolean {
+    const ok = this.people.delete(phone);
+    if (ok) this.save();
+    return ok;
+  }
+
+  registerUse(rec: PersonRecord, entry: PersonHistoryEntry): void {
+    rec.stickersCount += 1;
+    rec.lastUsedAt = entry.at;
+    rec.history.push(entry);
+    if (rec.history.length > MAX_HISTORY) {
+      rec.history = rec.history.slice(-MAX_HISTORY);
+    }
+    this.save();
+  }
+}
+
+export const accessControl = new AccessControlStore();
