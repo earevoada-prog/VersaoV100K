@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { scheduleEnvVarSync } from './sessionSync.ts';
+import { registerEnvVarMerger, scheduleEnvVarSync } from './sessionSync.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -32,6 +32,76 @@ export interface PersonRecord {
   lastUsedAt: string | null;
   stickersCount: number;
   history: PersonHistoryEntry[];
+  updatedAt?: string;
+}
+
+interface PeopleBackupV2 {
+  v: 2;
+  people: PersonRecord[];
+  deleted: Record<string, string>;
+}
+
+function recordTime(rec: PersonRecord): number {
+  const t = Date.parse(rec.updatedAt || rec.approvedAt || rec.bannedAt || rec.requestedAt || '');
+  return Number.isFinite(t) ? t : 0;
+}
+
+function mergePeopleBackups(localB64: string, remoteB64: string | null): string {
+  const parse = (b64: string | null): PeopleBackupV2 => {
+    if (!b64) return { v: 2, people: [], deleted: {} };
+    try {
+      const parsed = JSON.parse(
+        zlib.gunzipSync(Buffer.from(b64.trim(), 'base64')).toString('utf-8')
+      ) as PersonRecord[] | PeopleBackupV2;
+      if (Array.isArray(parsed)) return { v: 2, people: parsed, deleted: {} };
+      return {
+        v: 2,
+        people: Array.isArray(parsed.people) ? parsed.people : [],
+        deleted: parsed.deleted && typeof parsed.deleted === 'object' ? parsed.deleted : {},
+      };
+    } catch {
+      return { v: 2, people: [], deleted: {} };
+    }
+  };
+  const local = parse(localB64);
+  const remote = parse(remoteB64);
+  const deleted: Record<string, string> = { ...remote.deleted };
+  for (const [phone, at] of Object.entries(local.deleted)) {
+    if (!deleted[phone] || Date.parse(at) > Date.parse(deleted[phone])) deleted[phone] = at;
+  }
+  const rank = (st: PersonStatus) => (st === 'banned' ? 2 : st === 'approved' ? 1 : 0);
+  const byPhone = new Map<string, PersonRecord>();
+  for (const rec of [...remote.people, ...local.people]) {
+    if (!rec || typeof rec.phone !== 'string') continue;
+    const phone = normalizePhone(rec.phone) || rec.phone;
+    const tombstone = deleted[phone];
+    if (tombstone && Date.parse(tombstone) >= recordTime(rec)) continue;
+    const existing = byPhone.get(phone);
+    if (!existing) {
+      byPhone.set(phone, { ...rec, phone });
+      continue;
+    }
+    const winner =
+      recordTime(rec) > recordTime(existing) ||
+      (recordTime(rec) === recordTime(existing) && rank(rec.status) > rank(existing.status))
+        ? rec
+        : existing;
+    const loser = winner === rec ? existing : rec;
+    const historyByKey = new Map<string, PersonHistoryEntry>();
+    for (const h of [...(loser.history || []), ...(winner.history || [])]) {
+      historyByKey.set(h.stickerId || `${h.at}:${h.url || h.kind}`, h);
+    }
+    byPhone.set(phone, {
+      ...winner,
+      phone,
+      stickersCount: Math.max(winner.stickersCount || 0, loser.stickersCount || 0),
+      history: [...historyByKey.values()]
+        .sort((a, b) => a.at.localeCompare(b.at))
+        .slice(-MAX_HISTORY),
+    });
+  }
+  const merged: PeopleBackupV2 = { v: 2, people: [...byPhone.values()], deleted };
+  return zlib.gzipSync(Buffer.from(JSON.stringify(merged), 'utf-8')).toString('base64');
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -64,6 +134,7 @@ function hashToken(token: string): string {
 
 class AccessControlStore {
   private people = new Map<string, PersonRecord>();
+  private deleted: Record<string, string> = {};
 
   constructor() {
     this.load();
@@ -80,9 +151,13 @@ class AccessControlStore {
           .toString('utf-8');
       }
       if (!raw) return;
-      const parsed = JSON.parse(raw) as PersonRecord[];
-      if (!Array.isArray(parsed)) return;
-      for (const rec of parsed) {
+      const parsed = JSON.parse(raw) as PersonRecord[] | PeopleBackupV2;
+      const records = Array.isArray(parsed) ? parsed : parsed.people;
+      if (!Array.isArray(records)) return;
+      if (!Array.isArray(parsed) && parsed.deleted && typeof parsed.deleted === 'object') {
+        this.deleted = parsed.deleted;
+      }
+      for (const rec of records) {
         if (rec && typeof rec.phone === 'string') {
           // Canonicalize on load too, so records saved before the 9th-digit
           // fix (or in the old 8-digit form) match new lookups.
@@ -103,11 +178,20 @@ class AccessControlStore {
     }
   }
 
+  private touch(rec: PersonRecord): void {
+    rec.updatedAt = new Date().toISOString();
+    delete this.deleted[rec.phone];
+  }
+
   private save(immediate = false): void {
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const tmp = `${STORE_PATH}.tmp`;
-      const snapshot = JSON.stringify([...this.people.values()]);
+      const snapshot = JSON.stringify({
+        v: 2,
+        people: [...this.people.values()],
+        deleted: this.deleted,
+      } satisfies PeopleBackupV2);
       fs.writeFileSync(tmp, snapshot, 'utf-8');
       fs.renameSync(tmp, STORE_PATH);
       const b64 = zlib.gzipSync(Buffer.from(snapshot, 'utf-8')).toString('base64');
@@ -161,6 +245,7 @@ class AccessControlStore {
         stickersCount: 0,
         history: [],
       };
+      this.touch(rec);
       this.people.set(phone, rec);
       this.save(true);
       return { status: 'pending', token };
@@ -171,6 +256,7 @@ class AccessControlStore {
       const token = crypto.randomBytes(32).toString('hex');
       rec.tokenHash = hashToken(token);
       if (rec.status === 'pending') rec.requestedAt = new Date().toISOString();
+      this.touch(rec);
       this.save(true);
       return { status: rec.status, token };
     }
@@ -208,6 +294,7 @@ class AccessControlStore {
     rec.status = 'approved';
     rec.approvedAt = new Date().toISOString();
     // Keep tokenHash: approval activates only the browser that asked.
+    this.touch(rec);
     this.save(true);
     return 'approved';
   }
@@ -234,6 +321,7 @@ class AccessControlStore {
     rec.bannedAt = null;
     // Keep any bound browser; deleting the person in the panel is the
     // reset for a lost/fake device binding.
+    this.touch(rec);
     this.save(true);
     return rec;
   }
@@ -258,6 +346,7 @@ class AccessControlStore {
       rec.bannedAt = new Date().toISOString();
       rec.tokenHash = null;
     }
+    this.touch(rec);
     this.save(true);
     return rec;
   }
@@ -270,13 +359,17 @@ class AccessControlStore {
     rec.bannedAt = null;
     rec.tokenHash = null;
     rec.requestedAt = new Date().toISOString();
+    this.touch(rec);
     this.save(true);
     return 'pending';
   }
 
   remove(phone: string): boolean {
     const ok = this.people.delete(phone);
-    if (ok) this.save(true);
+    if (ok) {
+      this.deleted[phone] = new Date().toISOString();
+      this.save(true);
+    }
     return ok;
   }
 
@@ -287,8 +380,11 @@ class AccessControlStore {
     if (rec.history.length > MAX_HISTORY) {
       rec.history = rec.history.slice(-MAX_HISTORY);
     }
+    rec.updatedAt = new Date().toISOString();
     this.save();
   }
 }
+
+registerEnvVarMerger('PEOPLE_B64', mergePeopleBackups);
 
 export const accessControl = new AccessControlStore();

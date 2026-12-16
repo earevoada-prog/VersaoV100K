@@ -41,6 +41,65 @@ export async function syncSessionToRender(sessionB64: string): Promise<void> {
   await syncEnvVarToRender('WHATSAPP_SESSION_B64', sessionB64);
 }
 
+export async function readEnvVarFromRender(key: string): Promise<string | null> {
+  const apiKey = process.env.RENDER_API_KEY?.trim();
+  if (!apiKey) return null;
+  const serviceId = process.env.RENDER_SERVICE_ID?.trim() || DEFAULT_SERVICE_ID;
+  const res = await fetch(
+    `https://api.render.com/v1/services/${encodeURIComponent(serviceId)}/env-vars/${encodeURIComponent(key)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(30000),
+    }
+  );
+  if (!res.ok) return null;
+  const data = (await res.json()) as { value?: string };
+  return typeof data.value === 'string' ? data.value : null;
+}
+
+// During a deploy the old and new instances overlap and both write the
+// same env-var backups. A plain overwrite lets the stale instance revert
+// approvals made on the new one (observed 2026-12-16). Keys with a
+// registered merger read the current remote value first and merge, so
+// writes from either instance converge instead of clobbering.
+type EnvVarMerger = (localValue: string, remoteValue: string | null) => string;
+const mergers = new Map<string, EnvVarMerger>();
+const writeChains = new Map<string, Promise<void>>();
+
+export function registerEnvVarMerger(key: string, merger: EnvVarMerger): void {
+  mergers.set(key, merger);
+}
+
+async function writeEnvVarMerged(key: string, value: string): Promise<void> {
+  const merger = mergers.get(key);
+  if (!merger) {
+    await syncEnvVarToRender(key, value);
+    return;
+  }
+  const remote = await readEnvVarFromRender(key).catch(() => null);
+  const merged = merger(value, remote);
+  await syncEnvVarToRender(key, merged);
+}
+
+function enqueueEnvVarWrite(key: string, value: string): Promise<void> {
+  const prev = writeChains.get(key) || Promise.resolve();
+  const run = prev.then(
+    () => writeEnvVarMerged(key, value),
+    () => writeEnvVarMerged(key, value)
+  );
+  writeChains.set(
+    key,
+    run.then(
+      () => undefined,
+      () => undefined
+    )
+  );
+  return run;
+}
+
 // Debounced env-var backup shared by the people list and the config store.
 // Changes are batched so sticker traffic does not hammer the Render API.
 const pendingTimers = new Map<string, NodeJS.Timeout>();
@@ -56,7 +115,7 @@ export function scheduleEnvVarSync(key: string, value: string, delayMs = 15000):
     const current = latestValues.get(key);
     latestValues.delete(key);
     if (current === undefined) return;
-    syncEnvVarToRender(key, current).catch((err) => {
+    enqueueEnvVarWrite(key, current).catch((err) => {
       console.warn(
         `[RenderSync] Não foi possível guardar ${key}: ${err instanceof Error ? err.message : String(err)}`
       );
@@ -77,5 +136,5 @@ export async function flushPendingEnvVarSyncs(): Promise<void> {
     clearTimeout(timer);
     pendingTimers.delete(key);
   }
-  await Promise.allSettled(entries.map(([key, value]) => syncEnvVarToRender(key, value)));
+  await Promise.allSettled(entries.map(([key, value]) => enqueueEnvVarWrite(key, value)));
 }
