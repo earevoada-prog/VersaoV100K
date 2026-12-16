@@ -13,5 +13,11 @@ services:
         value: "--max-old-space-size=256"
       - key: WHATSAPP_SESSION_B64
         sync: false
+      - key: PEOPLE_B64
+        sync: false
+      - key: ZAPSTICKER_CONFIG_B64
+        sync: false
+      - key: RENDER_API_KEY
+        sync: false
       - key: COBALT_API_URL
         sync: false

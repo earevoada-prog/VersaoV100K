@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_ADMIN_PASSCODE_HASH } from './adminAuth.ts';
+import { scheduleEnvVarSync } from './sessionSync.ts';
 
 export type StickerFraming = 'cover' | 'contain';
 
@@ -243,10 +244,12 @@ function sanitizeChannels(rawChannels: unknown): ChannelConfig[] {
 
 export class ConfigStore {
   private config: BotConfig;
+  private booted = false;
 
   constructor() {
     ensureDataDir();
     this.config = this.load();
+    this.booted = true;
   }
 
   private load(): BotConfig {
@@ -467,6 +470,16 @@ export class ConfigStore {
     );
     fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf-8');
     fs.renameSync(tmpPath, CONFIG_PATH);
+    // Back the config up to the Render environment so deploys restore it
+    // (channel, welcome group, commands, maintenance) instead of defaults.
+    // Skipped during boot so a corrupt load cannot overwrite a good backup.
+    if (this.booted) {
+      scheduleEnvVarSync(
+        'ZAPSTICKER_CONFIG_B64',
+        Buffer.from(JSON.stringify(next), 'utf-8').toString('base64'),
+        30000
+      );
+    }
   }
 
   get(): BotConfig {

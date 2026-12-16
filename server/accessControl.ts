@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import { scheduleEnvVarSync } from './sessionSync.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -7,7 +9,8 @@ import path from 'node:path';
 // in the WhatsApp group -> approved (device token issued on next "Entrar").
 // !banir @person blocks sticker creation; !desbanir undoes it.
 // History keeps only date + source link (or "upload"), never the video file.
-// Stored on the ephemeral disk: a deploy resets approvals (by design).
+// Persisted to the Render environment (PEOPLE_B64) so deploys/restarts on
+// the ephemeral disk restore the list instead of wiping approvals.
 
 export type PersonStatus = 'pending' | 'approved' | 'banned';
 
@@ -66,8 +69,16 @@ class AccessControlStore {
 
   private load(): void {
     try {
-      if (!fs.existsSync(STORE_PATH)) return;
-      const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf-8')) as PersonRecord[];
+      let raw: string | null = null;
+      if (fs.existsSync(STORE_PATH)) {
+        raw = fs.readFileSync(STORE_PATH, 'utf-8');
+      } else if (process.env.PEOPLE_B64?.trim()) {
+        raw = zlib
+          .gunzipSync(Buffer.from(process.env.PEOPLE_B64.trim(), 'base64'))
+          .toString('utf-8');
+      }
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as PersonRecord[];
       if (!Array.isArray(parsed)) return;
       for (const rec of parsed) {
         if (rec && typeof rec.phone === 'string') {
@@ -94,8 +105,13 @@ class AccessControlStore {
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const tmp = `${STORE_PATH}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify([...this.people.values()]), 'utf-8');
+      const snapshot = JSON.stringify([...this.people.values()]);
+      fs.writeFileSync(tmp, snapshot, 'utf-8');
       fs.renameSync(tmp, STORE_PATH);
+      const b64 = zlib.gzipSync(Buffer.from(snapshot, 'utf-8')).toString('base64');
+      // Env vars have size limits; history is capped per person, so this
+      // only trips with a very large list. Skip rather than fail the save.
+      if (b64.length <= 450000) scheduleEnvVarSync('PEOPLE_B64', b64);
     } catch {
       // Ephemeral disk write failure should not break sticker jobs.
     }
