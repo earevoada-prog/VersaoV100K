@@ -173,7 +173,18 @@ export function PublicHome({
       return;
     }
     verifyAccessToken()
-      .then(() => setAccessState('granted'))
+      .then((result) => {
+        setAccessGroupLink(result.groupLink || null);
+        if (result.status === 'approved') {
+          setAccessState('granted');
+          setAccessStatus('approved');
+        } else {
+          // This browser is bound to the request; keep its saved code.
+          setAccessState('locked');
+          setAccessStatus(result.status);
+          setAccessPhone(result.phone || '');
+        }
+      })
       .catch(() => {
         setAccessToken(null);
         setAccessState('locked');
@@ -188,12 +199,14 @@ export function PublicHome({
     try {
       const result = await requestAccess(accessPhone.trim());
       setAccessGroupLink(result.groupLink || null);
-      if (result.status === 'approved' && result.token) {
-        setAccessToken(result.token);
+      // Save this browser's code right away, even while pending: only
+      // this browser can be liberated for that number.
+      if (result.token) setAccessToken(result.token);
+      if (result.claimed) {
+        setAccessStatus('claimed');
+      } else if (result.status === 'approved') {
         setAccessState('granted');
         setAccessStatus('approved');
-      } else if (result.status === 'approved' && result.claimed) {
-        setAccessStatus('claimed');
       } else {
         setAccessStatus(result.status);
       }
@@ -685,7 +698,7 @@ export function PublicHome({
               )}
               {accessStatus === 'claimed' && (
                 <p className="text-xs sm:text-sm text-zinc-200 bg-zinc-900 border border-zinc-700 rounded-xl px-3.5 py-3 leading-relaxed">
-                  Este número já está liberado em outro aparelho. Fale com o administrador no grupo para liberar este aparelho.
+                  Este número já tem um pedido salvo em outro aparelho. Use o aparelho que fez o pedido, ou fale com o administrador no grupo.
                 </p>
               )}
               <button

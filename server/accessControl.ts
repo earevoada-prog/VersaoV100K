@@ -111,15 +111,25 @@ class AccessControlStore {
     );
   }
 
-  // Site "Entrar": creates a pending request, or reports current status.
-  // Approved + no device claimed yet -> issues the device token (once).
-  requestAccess(phone: string): { status: PersonStatus; token?: string; claimed?: boolean } {
+  // Site "Entrar": creates a pending request BOUND to this browser.
+  // The device token is issued at request time and saved by the browser;
+  // approving the number only activates that same browser. Someone typing
+  // another person's number in a different browser gets "claimed" and can
+  // never take over the access (the admin can delete a fake pending
+  // request in the panel so the real person can ask again).
+  requestAccess(
+    phone: string,
+    existingToken?: string | null
+  ): { status: PersonStatus; token?: string; claimed?: boolean } {
+    const ownsDevice = (rec: PersonRecord) =>
+      Boolean(existingToken && rec.tokenHash && rec.tokenHash === hashToken(existingToken));
     let rec = this.people.get(phone);
     if (!rec) {
+      const token = crypto.randomBytes(32).toString('hex');
       rec = {
         phone,
         status: 'pending',
-        tokenHash: null,
+        tokenHash: hashToken(token),
         requestedAt: new Date().toISOString(),
         approvedAt: null,
         bannedAt: null,
@@ -129,33 +139,40 @@ class AccessControlStore {
       };
       this.people.set(phone, rec);
       this.save();
-      return { status: 'pending' };
+      return { status: 'pending', token };
     }
-    if (rec.status === 'approved') {
-      if (!rec.tokenHash) {
-        const token = crypto.randomBytes(32).toString('hex');
-        rec.tokenHash = hashToken(token);
-        this.save();
-        return { status: 'approved', token };
-      }
-      return { status: 'approved', claimed: true };
-    }
-    if (rec.status === 'pending') {
-      rec.requestedAt = new Date().toISOString();
+    if (rec.status === 'banned') return { status: 'banned' };
+    if (!rec.tokenHash) {
+      // Legacy/manual record with no browser bound yet: bind this one.
+      const token = crypto.randomBytes(32).toString('hex');
+      rec.tokenHash = hashToken(token);
+      if (rec.status === 'pending') rec.requestedAt = new Date().toISOString();
       this.save();
+      return { status: rec.status, token };
     }
-    return { status: rec.status };
+    if (ownsDevice(rec)) {
+      if (rec.status === 'pending') {
+        rec.requestedAt = new Date().toISOString();
+        this.save();
+      }
+      return { status: rec.status };
+    }
+    return { status: rec.status, claimed: true };
   }
 
-  verifyToken(token: string | undefined | null): PersonRecord | null {
+  // Any-status lookup for the bound browser (pending/banned screens).
+  statusForToken(token: string | undefined | null): PersonRecord | null {
     if (!token) return null;
     const hash = hashToken(token);
     for (const rec of this.people.values()) {
-      if (rec.tokenHash === hash) {
-        return rec.status === 'approved' ? rec : null;
-      }
+      if (rec.tokenHash === hash) return rec;
     }
     return null;
+  }
+
+  verifyToken(token: string | undefined | null): PersonRecord | null {
+    const rec = this.statusForToken(token);
+    return rec && rec.status === 'approved' ? rec : null;
   }
 
   // Group command !liberar: only approves if a pending request exists.
@@ -166,7 +183,7 @@ class AccessControlStore {
     if (rec.status === 'banned') return 'banned';
     rec.status = 'approved';
     rec.approvedAt = new Date().toISOString();
-    rec.tokenHash = null; // device claims on next site entry
+    // Keep tokenHash: approval activates only the browser that asked.
     this.save();
     return 'approved';
   }
@@ -191,7 +208,8 @@ class AccessControlStore {
     rec.status = 'approved';
     rec.approvedAt = new Date().toISOString();
     rec.bannedAt = null;
-    rec.tokenHash = null;
+    // Keep any bound browser; deleting the person in the panel is the
+    // reset for a lost/fake device binding.
     this.save();
     return rec;
   }

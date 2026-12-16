@@ -201,7 +201,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
       res.status(400).json({ error: 'Número inválido. Use o formato +55 16 99789-4643.' });
       return;
     }
-    const result = accessControl.requestAccess(phone);
+    const result = accessControl.requestAccess(phone, req.header('x-access-token'));
     res.json({
       status: result.status,
       phone: formatPhone(phone),
@@ -212,12 +212,17 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   });
 
   app.get('/api/public/access/verify', (req, res) => {
-    const person = accessControl.verifyToken(req.header('x-access-token'));
+    const person = accessControl.statusForToken(req.header('x-access-token'));
     if (!person) {
       res.status(401).json({ error: 'Acesso não liberado.' });
       return;
     }
-    res.json({ ok: true, phone: formatPhone(person.phone) });
+    res.json({
+      ok: person.status === 'approved',
+      status: person.status,
+      phone: formatPhone(person.phone),
+      groupLink: configStore.get().welcomeGroupInviteLink,
+    });
   });
 
   app.post('/api/public/stickers', (req, res) => {

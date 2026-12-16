@@ -70,6 +70,7 @@ export interface AccessRequestResult {
 export async function requestAccess(phone: string) {
   return apiFetch<AccessRequestResult>('/api/public/access/request', {
     method: 'POST',
+    headers: { 'x-access-token': getAccessToken() || '' },
     body: JSON.stringify({ phone }),
   });
 }
@@ -77,7 +78,12 @@ export async function requestAccess(phone: string) {
 export async function verifyAccessToken() {
   const token = getAccessToken();
   if (!token) throw new ApiError('Acesso não liberado.', 401);
-  return apiFetch<{ ok: boolean; phone: string }>('/api/public/access/verify', {
+  return apiFetch<{
+    ok: boolean;
+    status: 'pending' | 'approved' | 'banned';
+    phone: string;
+    groupLink?: string;
+  }>('/api/public/access/verify', {
     headers: { 'x-access-token': token },
   });
 }
