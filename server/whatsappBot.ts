@@ -4686,7 +4686,7 @@ class WhatsAppBotManager extends EventEmitter {
         senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
     }
     if (!senderIsAdmin) {
-      await reply(`Apenas administradores (ADM) do grupo podem usar *${matchedPrefix}${cmd}*.`);
+      // Pretend not to see it: non-admins get no reply at all.
       return;
     }
 
@@ -4853,7 +4853,7 @@ class WhatsAppBotManager extends EventEmitter {
         `Comando ${matchedPrefix}${cmd} recusado: "${resolveRequesterLabel(msg)}" não é ADM do grupo.`,
         meta.subject || jid
       );
-      await replyBan(`Apenas administradores (ADM) do grupo podem usar *${matchedPrefix}${cmd}*.`);
+      // Pretend not to see it: non-admins get no reply at all.
       return;
     }
 
