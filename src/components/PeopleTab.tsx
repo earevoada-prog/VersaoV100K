@@ -70,12 +70,12 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
         <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
           Quem entra no site com o número fica <strong className="text-zinc-200">pendente</strong> até você liberar no
           grupo com <code className="text-zinc-200">!liberar @pessoa</code>. Figurinha errada?{' '}
-          <code className="text-zinc-200">!banir @pessoa</code> no grupo, ou use os botões aqui. Toque numa pessoa para
-          ver o histórico de links que ela usou.
+          <code className="text-zinc-200">!banir @pessoa</code> no grupo tira o acesso dela às figurinhas (sem
+          anunciar o nome), e <code className="text-zinc-200">!ban @pessoa</code> remove a pessoa do grupo. Ou use os
+          botões aqui. Toque numa pessoa para ver o histórico dela e as figurinhas que ela criou.
         </p>
         <p className="text-[11px] text-zinc-500">
-          A lista fica no disco temporário do Render: a cada atualização do bot, as liberações zeram e o pessoal pede
-          de novo.
+          A lista fica guardada: atualização do bot não apaga liberações nem histórico.
         </p>
       </div>
 

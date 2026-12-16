@@ -4755,10 +4755,8 @@ class WhatsAppBotManager extends EventEmitter {
     if (cmd === 'banir') {
       accessControl.ban(phone);
       this.addLog('warn', `Acesso banido para ${formatPhone(phone)} via ${matchedPrefix}banir.`, meta.subject || jid);
-      await reply(
-        `⛔ ${label} foi banido(a) e não faz mais figurinhas pelo site. Para desfazer: *${matchedPrefix}desbanir @pessoa*.`,
-        mentions
-      );
+      // Discreet on purpose: no mention, no shaming announcement.
+      await reply('⛔ Pessoa removida de fazer figurinhas.');
       return;
     }
 
@@ -4766,8 +4764,7 @@ class WhatsAppBotManager extends EventEmitter {
     const result = accessControl.unban(phone);
     if (result === 'pending') {
       await reply(
-        `✅ Banimento de ${label} removido. O pedido voltou para pendente: use *${matchedPrefix}liberar @pessoa* para liberar de novo.`,
-        mentions
+        `✅ Banimento removido. O pedido voltou para pendente: use *${matchedPrefix}liberar @pessoa* para liberar de novo.`
       );
     } else if (result === 'not_banned') {
       await reply(`ℹ️ ${label} não está banido(a).`, mentions);
@@ -4987,9 +4984,9 @@ class WhatsAppBotManager extends EventEmitter {
         );
         const confirmationText =
           removedJids.length === 1
-            ? `✅ ${removedLabels} foi removido(a) do grupo.`
-            : `✅ ${removedLabels} foram removidos do grupo.`;
-        await replyBan(confirmationText, removedJids);
+            ? '✅ Pessoa removida do grupo.'
+            : '✅ Pessoas removidas do grupo.';
+        await replyBan(confirmationText);
         return;
       }
 
