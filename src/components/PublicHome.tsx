@@ -643,7 +643,7 @@ export function PublicHome({
       </header>
 
       {/* Centered Single-Focus Dark Creator */}
-      <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[6dvh] pb-6 sm:pt-[5dvh]">
+      <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[2dvh] pb-6 sm:pt-[2dvh]">
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
             <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance [text-shadow:0_2px_14px_rgba(0,0,0,0.55)]">
@@ -677,7 +677,7 @@ export function PublicHome({
           {accessState !== 'granted' ? (
             <form
               onSubmit={handleAccessSubmit}
-              className="mt-[9dvh] bg-[#121318]/80 backdrop-blur-md border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+              className="mt-[13dvh] bg-[#121318]/80 backdrop-blur-md border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
             >
               <div className="space-y-1.5">
                 <h2 className="font-display text-lg font-bold text-white">Entrar com seu número</h2>
@@ -736,7 +736,7 @@ export function PublicHome({
           ) : (
           <form
             onSubmit={handleSubmit}
-            className="mt-[9dvh] bg-[#121318]/80 backdrop-blur-md border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
+            className="mt-[13dvh] bg-[#121318]/80 backdrop-blur-md border border-white/10 rounded-2xl p-5 sm:p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.45)]"
           >
             {isMaintenancePaused && (
               <div className="flex items-start gap-2.5 px-3.5 py-3 rounded-xl bg-amber-950/55 border border-amber-700/70 text-xs text-amber-100 leading-relaxed">
