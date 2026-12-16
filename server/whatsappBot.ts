@@ -32,7 +32,11 @@ import {
 } from './fastSignalStore.ts';
 import { resolveSafeTempPath, validateSocialMediaUrl, type SupportedPlatform } from './security.ts';
 import { downloadSocialMedia, extractFirstSupportedUrl } from './socialDownloader.ts';
-import { isSessionSyncConfigured, syncSessionToRender } from './sessionSync.ts';
+import {
+  flushPendingEnvVarSyncs,
+  isSessionSyncConfigured,
+  syncSessionToRender,
+} from './sessionSync.ts';
 import { buildSticker } from './stickerEngine.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -3946,6 +3950,19 @@ class WhatsAppBotManager extends EventEmitter {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    // Flush every pending backup (people/config/session) before dying, so
+    // a deploy cannot revert an approval made seconds earlier.
+    await Promise.race([
+      (async () => {
+        await flushPendingEnvVarSyncs().catch(() => {});
+        if (isSessionSyncConfigured() && this.state === 'connected') {
+          await this.flushAuthKeys().catch(() => {});
+          const b64 = this.exportSessionBase64();
+          if (b64) await syncSessionToRender(b64).catch(() => {});
+        }
+      })(),
+      new Promise<void>((resolve) => setTimeout(resolve, 8000)),
+    ]);
     await this.closeActiveSocket();
   }
 
@@ -4696,7 +4713,10 @@ class WhatsAppBotManager extends EventEmitter {
       }).catch(() => {});
     };
 
-    let meta = await this.getCachedGroupMetadata(jid, true);
+    // Cache-first: forcing a fresh groupMetadata query on every command
+    // added seconds of latency. The cache (10 min TTL) is kept current by
+    // participant-update events; only a cache miss hits the network.
+    let meta = await this.getCachedGroupMetadata(jid, false);
     if (!meta && typeof sock.groupFetchAllParticipating === 'function') {
       const allGroups = await sock.groupFetchAllParticipating().catch(() => null);
       if (allGroups && allGroups[jid]) {
@@ -4704,7 +4724,6 @@ class WhatsAppBotManager extends EventEmitter {
         this.setCachedGroupMetadata(meta);
       }
     }
-    if (!meta) meta = await this.getCachedGroupMetadata(jid, false);
     if (!meta) {
       await reply('Não consegui consultar o grupo agora. Tente de novo em instantes.');
       return;
@@ -4839,16 +4858,13 @@ class WhatsAppBotManager extends EventEmitter {
       }).catch(() => {});
     };
 
-    let meta = await this.getCachedGroupMetadata(jid, true);
+    let meta = await this.getCachedGroupMetadata(jid, false);
     if (!meta && typeof sock.groupFetchAllParticipating === 'function') {
       const allGroups = await sock.groupFetchAllParticipating().catch(() => null);
       if (allGroups && allGroups[jid]) {
         meta = allGroups[jid];
         this.setCachedGroupMetadata(meta);
       }
-    }
-    if (!meta) {
-      meta = await this.getCachedGroupMetadata(jid, false);
     }
     if (!meta) {
       await replyBan('Não foi possível consultar os participantes deste grupo agora. Tente novamente em instantes.');

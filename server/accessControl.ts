@@ -103,7 +103,7 @@ class AccessControlStore {
     }
   }
 
-  private save(): void {
+  private save(immediate = false): void {
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const tmp = `${STORE_PATH}.tmp`;
@@ -113,7 +113,7 @@ class AccessControlStore {
       const b64 = zlib.gzipSync(Buffer.from(snapshot, 'utf-8')).toString('base64');
       // Env vars have size limits; history is capped per person, so this
       // only trips with a very large list. Skip rather than fail the save.
-      if (b64.length <= 90000) scheduleEnvVarSync('PEOPLE_B64', b64);
+      if (b64.length <= 90000) scheduleEnvVarSync('PEOPLE_B64', b64, immediate ? 0 : 15000);
     } catch {
       // Ephemeral disk write failure should not break sticker jobs.
     }
@@ -156,7 +156,7 @@ class AccessControlStore {
         history: [],
       };
       this.people.set(phone, rec);
-      this.save();
+      this.save(true);
       return { status: 'pending', token };
     }
     if (rec.status === 'banned') return { status: 'banned' };
@@ -165,7 +165,7 @@ class AccessControlStore {
       const token = crypto.randomBytes(32).toString('hex');
       rec.tokenHash = hashToken(token);
       if (rec.status === 'pending') rec.requestedAt = new Date().toISOString();
-      this.save();
+      this.save(true);
       return { status: rec.status, token };
     }
     if (ownsDevice(rec)) {
@@ -202,7 +202,7 @@ class AccessControlStore {
     rec.status = 'approved';
     rec.approvedAt = new Date().toISOString();
     // Keep tokenHash: approval activates only the browser that asked.
-    this.save();
+    this.save(true);
     return 'approved';
   }
 
@@ -228,7 +228,7 @@ class AccessControlStore {
     rec.bannedAt = null;
     // Keep any bound browser; deleting the person in the panel is the
     // reset for a lost/fake device binding.
-    this.save();
+    this.save(true);
     return rec;
   }
 
@@ -252,7 +252,7 @@ class AccessControlStore {
       rec.bannedAt = new Date().toISOString();
       rec.tokenHash = null;
     }
-    this.save();
+    this.save(true);
     return rec;
   }
 
@@ -264,13 +264,13 @@ class AccessControlStore {
     rec.bannedAt = null;
     rec.tokenHash = null;
     rec.requestedAt = new Date().toISOString();
-    this.save();
+    this.save(true);
     return 'pending';
   }
 
   remove(phone: string): boolean {
     const ok = this.people.delete(phone);
-    if (ok) this.save();
+    if (ok) this.save(true);
     return ok;
   }
 

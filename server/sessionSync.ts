@@ -65,3 +65,17 @@ export function scheduleEnvVarSync(key: string, value: string, delayMs = 15000):
   timer.unref?.();
   pendingTimers.set(key, timer);
 }
+
+// Sends every debounced backup right now. Called on shutdown so a deploy
+// cannot kill the process with an approval/config change still only in
+// memory (the new instance would restore the stale env value and the
+// change would silently revert).
+export async function flushPendingEnvVarSyncs(): Promise<void> {
+  const entries = [...latestValues.entries()];
+  latestValues.clear();
+  for (const [key, timer] of pendingTimers) {
+    clearTimeout(timer);
+    pendingTimers.delete(key);
+  }
+  await Promise.allSettled(entries.map(([key, value]) => syncEnvVarToRender(key, value)));
+}
