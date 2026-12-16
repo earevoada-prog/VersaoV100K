@@ -137,6 +137,31 @@ function formatEtaLabel(job: PublicWebJobStatus, nowMs: number, fallbackWaitSec:
   return `Vai ficar pronto em ~${remainingSec} segundo${remainingSec === 1 ? '' : 's'}`;
 }
 
+function MaintenanceCountdown() {
+  const [remaining, setRemaining] = useState('');
+  useEffect(() => {
+    const target = new Date();
+    target.setHours(22, 27, 0, 0);
+    const tick = () => {
+      const diff = target.getTime() - Date.now();
+      if (diff <= 0) {
+        setRemaining('a qualquer momento');
+        return;
+      }
+      const totalSec = Math.floor(diff / 1000);
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const sec = totalSec % 60;
+      const pad = (n: number) => String(n).padStart(2, '0');
+      setRemaining(h > 0 ? `${h}h ${pad(m)}min ${pad(sec)}s` : `${m}min ${pad(sec)}s`);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
+  return <span className="tabular-nums">{remaining}</span>;
+}
+
 export function PublicHome({
   publicState,
   onPublicStateUpdate,
@@ -645,7 +670,8 @@ export function PublicHome({
       {/* Centered Single-Focus Dark Creator */}
       {!publicState.botOnline && (
         <div className="relative z-20 mx-auto mt-4 w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-amber-300/40 bg-amber-500/20 px-4 py-3 text-center text-sm font-semibold text-amber-100 backdrop-blur-md">
-          🔧 Estamos em atualização no momento. Voltamos já — obrigado pela paciência!
+          🔧 Estamos em atualização. O bot volta às <strong>22:27</strong> — faltam{' '}
+          <MaintenanceCountdown />. Obrigado pela paciência!
         </div>
       )}
       <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[8dvh] pb-6 sm:pt-[6dvh]">
