@@ -653,7 +653,7 @@ export function PublicHome({
       {/* Minimal Top Bar: Brand + ADM Gear only */}
       <header className="relative z-50 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-          {publicState.botName || 'Neitan'}
+          {publicState.botOnline ? publicState.botName || 'Neitan' : ''}
         </span>
 
         <button
@@ -691,6 +691,7 @@ export function PublicHome({
           </p>
         </div>
       )}
+      {publicState.botOnline && (
       <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[8dvh] pb-6 sm:pt-[6dvh]">
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
@@ -1081,6 +1082,7 @@ export function PublicHome({
           )}
         </div>
       </main>
+      )}
 
       <footer className="relative z-10 py-3 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center shrink-0">
         <p className="text-[11px] text-zinc-400 tracking-wide">
