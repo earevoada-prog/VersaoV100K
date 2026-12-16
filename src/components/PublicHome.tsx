@@ -643,6 +643,11 @@ export function PublicHome({
       </header>
 
       {/* Centered Single-Focus Dark Creator */}
+      {!publicState.botOnline && (
+        <div className="relative z-20 mx-auto mt-4 w-[calc(100%-2rem)] max-w-xl rounded-2xl border border-amber-300/40 bg-amber-500/20 px-4 py-3 text-center text-sm font-semibold text-amber-100 backdrop-blur-md">
+          🔧 Estamos em atualização no momento. Voltamos já — obrigado pela paciência!
+        </div>
+      )}
       <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[8dvh] pb-6 sm:pt-[6dvh]">
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
