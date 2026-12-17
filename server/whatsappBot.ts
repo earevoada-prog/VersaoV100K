@@ -3608,6 +3608,33 @@ class WhatsAppBotManager extends EventEmitter {
     return [];
   }
 
+  async fetchChannelViews(): Promise<{ totalViews: number; messages: number; sample: unknown }> {
+    if (!this.sock) throw new Error('Bot desconectado.');
+    const cfg = configStore.get();
+    const jid = cfg.targetChannelJid;
+    if (!jid) throw new Error('Canal nao configurado.');
+    let totalViews = 0;
+    let messages = 0;
+    let after = 0;
+    let sample: unknown = null;
+    for (let page = 0; page < 20; page++) {
+      const batch: any = await (this.sock as any).newsletterFetchMessages(jid, 100, 0, after);
+      const list: any[] = Array.isArray(batch) ? batch : batch?.messages || [];
+      if (!sample && list.length > 0) sample = list[0];
+      if (list.length === 0) break;
+      for (const m of list) {
+        messages += 1;
+        const v = Number(m?.views ?? m?.viewCount ?? m?.newsletterViewCount ?? 0);
+        if (Number.isFinite(v)) totalViews += v;
+      }
+      const last = list[list.length - 1];
+      const nextAfter = Number(last?.serverId ?? last?.key?.serverId ?? last?.id ?? 0);
+      if (!nextAfter || nextAfter === after || list.length < 100) break;
+      after = nextAfter;
+    }
+    return { totalViews, messages, sample };
+  }
+
   async syncParticipatingChannels(): Promise<ChannelConfig[]> {
     if (!this.sock || this.state !== 'connected') {
       throw new Error('Conecte o WhatsApp primeiro antes de buscar os canais.');
