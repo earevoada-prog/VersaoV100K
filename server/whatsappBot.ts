@@ -1088,6 +1088,14 @@ class WhatsAppBotManager extends EventEmitter {
   private requestQueue: InternalQueueJob[] = [];
   private activeWorkers = 0;
   private recentMessages = new Map<string, proto.IMessage>();
+  private msgRetryCounterCache = {
+    store: new Map<string, number>(),
+    get(key: string) { return this.store.get(key); },
+    set(key: string, value: number) { this.store.set(key, value); return true; },
+    del(key: string) { this.store.delete(key); return true; },
+    flushAll() { this.store.clear(); },
+  };
+  private processedCommandMsgIds = new Map<string, number>();
   private sessionVersion = 0;
   private sessionSyncTimer: NodeJS.Timeout | null = null;
   private lastSessionSyncAt = 0;
@@ -2653,7 +2661,9 @@ class WhatsAppBotManager extends EventEmitter {
         defaultQueryTimeoutMs: 45000,
         connectTimeoutMs: 45000,
         keepAliveIntervalMs: 35000,
-        retryRequestDelayMs: 2000,
+        retryRequestDelayMs: 500,
+        maxMsgRetryCount: 5,
+        msgRetryCounterCache: this.msgRetryCounterCache as never,
         userDevicesCache: this.userDevicesCache,
         cachedGroupMetadata: (jid) => this.getCachedGroupMetadata(jid),
         shouldIgnoreJid: (jid) =>
@@ -2976,8 +2986,24 @@ class WhatsAppBotManager extends EventEmitter {
 
       sock.ev.on('messages.upsert', async ({ messages, type }) => {
         if (this.sock !== sock) return;
-        if (type !== 'notify') return;
+        if (type !== 'notify' && type !== 'append') return;
         for (const msg of messages) {
+          if (type === 'append') {
+            // Retry deliveries arrive as append; only take fresh group
+            // commands, never replay old history.
+            const ts = Number(msg.messageTimestamp || 0) * 1000;
+            if (!msg.key?.remoteJid?.endsWith('@g.us')) continue;
+            if (!ts || Date.now() - ts > 5 * 60 * 1000) continue;
+            const text = extractMessageText(msg) || '';
+            if (!/^[!/](liberar|banir|desbanir|ban|kick)\b/i.test(text.trim())) continue;
+          }
+          const dedupId = msg.key?.id ? `${msg.key.remoteJid}:${msg.key.id}` : '';
+          if (dedupId) {
+            const nowMs = Date.now();
+            this.pruneExpiredMap(this.processedCommandMsgIds, nowMs, 1000);
+            if ((this.processedCommandMsgIds.get(dedupId) || 0) > nowMs) continue;
+            this.processedCommandMsgIds.set(dedupId, nowMs + 10 * 60 * 1000);
+          }
           this.handleIncomingMessage(sock, msg).catch((err) => {
             this.addLog('error', `Erro ao processar mensagem: ${(err as Error).message}`);
           });
