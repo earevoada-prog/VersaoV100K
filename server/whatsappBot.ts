@@ -4857,7 +4857,9 @@ class WhatsAppBotManager extends EventEmitter {
     msg: WAMessage,
     emoji: string
   ): Promise<void> {
-    await this.withGroupSendLock(jid, async () => {
+    // Direct send, not behind the group send lock: a reaction must not
+    // wait behind sticker deliveries to confirm an admin command.
+    {
       try {
         await Promise.race([
           sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }),
@@ -4871,7 +4873,7 @@ class WhatsAppBotManager extends EventEmitter {
           `Não foi possível reagir ao comando no grupo: ${(err as Error).message}`
         );
       }
-    });
+    }
   }
 
   private async handleAccessCommand(
