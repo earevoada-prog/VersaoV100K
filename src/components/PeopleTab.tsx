@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Undo2, Users } from 'lucide-react';
+import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Trophy, Undo2, Users } from 'lucide-react';
 import { fetchPeople, openStickerPreview, personAction, type PersonView } from '../api';
 
 interface PeopleTabProps {
@@ -30,6 +30,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
   const [error, setError] = useState<string | null>(null);
   const [busyPhone, setBusyPhone] = useState<string | null>(null);
   const [openPhone, setOpenPhone] = useState<string | null>(null);
+  const [rankingPeriod, setRankingPeriod] = useState<'semana' | 'geral'>('geral');
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +62,20 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
     }
   };
 
+  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const ranking = people
+    .map((person) => ({
+      phone: person.phone,
+      count:
+        rankingPeriod === 'geral'
+          ? person.stickersCount
+          : person.history.filter((h) => new Date(h.at).getTime() >= weekAgo).length,
+    }))
+    .filter((entry) => entry.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+  const medals = ['🥇', '🥈', '🥉'];
+
   return (
     <div className="space-y-4">
       <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-2">
@@ -77,6 +92,50 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
         <p className="text-[11px] text-zinc-500">
           A lista fica guardada: atualização do bot não apaga liberações nem histórico.
         </p>
+      </div>
+
+      <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-base font-bold text-white inline-flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-amber-400" /> Ranking de figurinhas
+          </h2>
+          <div className="flex gap-1 text-[11px] font-semibold">
+            {(['semana', 'geral'] as const).map((period) => (
+              <button
+                key={period}
+                type="button"
+                onClick={() => setRankingPeriod(period)}
+                className={`px-2.5 py-1 rounded-full border ${
+                  rankingPeriod === period
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                }`}
+              >
+                {period === 'semana' ? 'Semana' : 'Geral'}
+              </button>
+            ))}
+          </div>
+        </div>
+        {ranking.length === 0 ? (
+          <p className="text-xs text-zinc-500">Nenhuma figurinha registrada nesse período ainda.</p>
+        ) : (
+          <ol className="space-y-1.5">
+            {ranking.map((entry, idx) => (
+              <li
+                key={entry.phone}
+                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm ${
+                  idx < 3 ? 'bg-[#1c1d24] text-white' : 'text-zinc-400'
+                }`}
+              >
+                <span className="min-w-0 truncate">
+                  <span className="mr-2">{medals[idx] || `${idx + 1}º`}</span>
+                  <span className="font-mono">{entry.phone}</span>
+                </span>
+                <strong className="shrink-0">{entry.count}</strong>
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
 
       {error && (
