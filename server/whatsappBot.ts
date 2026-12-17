@@ -2832,6 +2832,28 @@ class WhatsAppBotManager extends EventEmitter {
             this.getCachedGroupMetadata(welcomeTargetJid).catch(() => {});
           }
           sock.refreshMediaConn(false).catch(() => {});
+          // Aquecimento: cache dos grupos + sessoes dos participantes prontos
+          // antes do primeiro comando/mencao, pra resposta sair na hora.
+          setTimeout(() => {
+            if (this.sock !== sock || this.state !== 'connected') return;
+            const cfgWarm = configStore.get();
+            const jids = new Set<string>();
+            if (cfgWarm.welcomeGroupJid) jids.add(cfgWarm.welcomeGroupJid);
+            if (cfgWarm.targetGroupJid) jids.add(cfgWarm.targetGroupJid);
+            for (const g of cfgWarm.groups || []) if (g.jid) jids.add(g.jid);
+            for (const jid of jids) {
+              this.getCachedGroupMetadata(jid, true)
+                .then(async (meta) => {
+                  const participants = (meta?.participants || [])
+                    .map((pt: { id?: string }) => pt.id)
+                    .filter((id): id is string => Boolean(id));
+                  if (participants.length > 0 && typeof sock.assertSessions === 'function') {
+                    await sock.assertSessions(participants, false).catch(() => {});
+                  }
+                })
+                .catch(() => {});
+            }
+          }, 3000).unref();
           setTimeout(() => {
             if (this.sock === sock && this.state === 'connected') {
               this.syncParticipatingGroups().catch(() => {});
