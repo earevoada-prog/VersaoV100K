@@ -4825,6 +4825,11 @@ class WhatsAppBotManager extends EventEmitter {
       try {
         await attempt();
       } catch (firstErr) {
+        if ((firstErr as Error).message.includes('Tempo limite')) {
+          // May already have been delivered; retrying duplicates it.
+          this.addLog('warn', 'Resposta no grupo sem confirmação no tempo limite; não reenviando para não duplicar.');
+          return;
+        }
         this.addLog(
           'warn',
           `Resposta no grupo falhou, limpando caches e tentando de novo: ${(firstErr as Error).message}`
