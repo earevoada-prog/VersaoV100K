@@ -1086,6 +1086,15 @@ class WhatsAppBotManager extends EventEmitter {
   private isStarting = false;
   private activeConnectResolver: (() => void) | null = null;
   private senderCooldowns = new Map<string, number>();
+  private channelViewsCache: {
+    at: number;
+    result: { totalViews: number; messages: number; pages: number };
+  } | null = null;
+  private channelViewsInFlight: Promise<{
+    totalViews: number;
+    messages: number;
+    pages: number;
+  }> | null = null;
   private requestQueue: InternalQueueJob[] = [];
   private activeWorkers = 0;
   private recentMessages = new Map<string, proto.IMessage>();
@@ -3608,32 +3617,102 @@ class WhatsAppBotManager extends EventEmitter {
     return [];
   }
 
-  async fetchChannelViews(): Promise<{ totalViews: number; messages: number; sample: unknown }> {
-    if (!this.sock) throw new Error('Bot desconectado.');
+  async fetchChannelViews(): Promise<{ totalViews: number; messages: number; pages: number }> {
+    if (this.channelViewsCache && Date.now() - this.channelViewsCache.at < 5 * 60 * 1000) {
+      return this.channelViewsCache.result;
+    }
+    if (this.channelViewsInFlight) return this.channelViewsInFlight;
+    this.channelViewsInFlight = this.fetchChannelViewsFresh()
+      .then((result) => {
+        this.channelViewsCache = { at: Date.now(), result };
+        return result;
+      })
+      .finally(() => {
+        this.channelViewsInFlight = null;
+      });
+    return this.channelViewsInFlight;
+  }
+
+  private async fetchChannelViewsFresh(): Promise<{
+    totalViews: number;
+    messages: number;
+    pages: number;
+  }> {
+    if (!this.sock || this.state !== 'connected') throw new Error('Bot desconectado.');
     const cfg = configStore.get();
     const jid = cfg.targetChannelJid;
     if (!jid) throw new Error('Canal nao configurado.');
-    await (this.sock as any).subscribeNewsletterUpdates(jid).catch(() => null);
-    let totalViews = 0;
-    let messages = 0;
-    let after = 0;
-    let sample: unknown = null;
-    for (let page = 0; page < 20; page++) {
-      const batch: any = await (this.sock as any).newsletterFetchMessages(jid, 50, undefined, after || undefined);
-      const list: any[] = Array.isArray(batch) ? batch : batch?.messages || [];
-      if (!sample && list.length > 0) sample = list[0];
-      if (list.length === 0) break;
-      for (const m of list) {
-        messages += 1;
-        const v = Number(m?.views ?? m?.viewCount ?? m?.newsletterViewCount ?? 0);
-        if (Number.isFinite(v)) totalViews += v;
+    const inviteCode = (cfg.targetChannelInviteLink || '').split('/channel/')[1]?.split(/[/?#]/)[0];
+
+    // The Baileys newsletterFetchMessages helper sends a message_updates
+    // query, which WhatsApp no longer answers (it times out). Channel posts
+    // and their views_count come from the messages query instead.
+    const fetchAll = async (type: 'jid' | 'invite', key: string) => {
+      let totalViews = 0;
+      let messages = 0;
+      let pages = 0;
+      let before = 0;
+      const seen = new Set<number>();
+      for (let page = 0; page < 50; page++) {
+        const attrs: Record<string, string> = {
+          type,
+          count: '100',
+          ...(type === 'jid' ? { jid: key } : { key }),
+          ...(before ? { before: String(before) } : {}),
+        };
+        const result: any = await Promise.race([
+          this.sock!.query({
+            tag: 'iq',
+            attrs: {
+              id: this.sock!.generateMessageTag(),
+              type: 'get',
+              xmlns: 'newsletter',
+              to: 's.whatsapp.net',
+            },
+            content: [{ tag: 'messages', attrs }],
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error('Tempo limite ao consultar as publicacoes do canal.')),
+              20000
+            )
+          ),
+        ]);
+        pages += 1;
+        const children = Array.isArray(result?.content) ? result.content : [];
+        const messagesNode = children.find((c: any) => c?.tag === 'messages');
+        const list = (Array.isArray(messagesNode?.content) ? messagesNode.content : []).filter(
+          (c: any) => c?.tag === 'message'
+        );
+        if (list.length === 0) break;
+        let oldest = 0;
+        for (const m of list) {
+          const serverId = Number(m?.attrs?.server_id || 0);
+          if (serverId && (!oldest || serverId < oldest)) oldest = serverId;
+          if (serverId && seen.has(serverId)) continue;
+          if (serverId) seen.add(serverId);
+          messages += 1;
+          const viewNodes = (Array.isArray(m?.content) ? m.content : []).filter(
+            (c: any) => c?.tag === 'views_count'
+          );
+          const viewNode =
+            viewNodes.find((c: any) => c?.attrs?.type === 'views') || viewNodes[0];
+          const v = Number(viewNode?.attrs?.count || 0);
+          if (Number.isFinite(v)) totalViews += v;
+        }
+        if (list.length < 100 || !oldest || oldest === before) break;
+        before = oldest;
       }
-      const last = list[list.length - 1];
-      const nextAfter = Number(last?.serverId ?? last?.key?.serverId ?? last?.id ?? 0);
-      if (!nextAfter || nextAfter === after || list.length < 50) break;
-      after = nextAfter;
+      return { totalViews, messages, pages };
+    };
+
+    try {
+      const byJid = await fetchAll('jid', jid);
+      if (byJid.messages > 0 || !inviteCode) return byJid;
+    } catch (err) {
+      if (!inviteCode) throw err;
     }
-    return { totalViews, messages, sample };
+    return fetchAll('invite', inviteCode);
   }
 
   async syncParticipatingChannels(): Promise<ChannelConfig[]> {
