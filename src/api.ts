@@ -97,7 +97,7 @@ export interface PersonView {
   bannedAt: string | null;
   lastUsedAt: string | null;
   stickersCount: number;
-  history: Array<{ at: string; kind: 'link' | 'upload'; url?: string; stickerId?: string }>;
+  history: Array<{ at: string; kind: 'link' | 'upload' | 'grupo'; url?: string; stickerId?: string }>;
 }
 
 export async function openStickerPreview(adminToken: string, stickerId: string): Promise<void> {

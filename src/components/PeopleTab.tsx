@@ -205,7 +205,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                                 <ExternalLink className="w-3 h-3 shrink-0 mt-0.5" />
                               </a>
                             ) : (
-                              <span className="block text-zinc-400">Vídeo enviado pelo aparelho</span>
+                              <span className="block text-zinc-400">{entry.kind === 'grupo' ? 'Pedido pelo grupo' : 'Vídeo enviado pelo aparelho'}</span>
                             )}
                             {entry.stickerId && (
                               <button

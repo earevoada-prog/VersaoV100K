@@ -432,7 +432,7 @@ interface InternalQueueJob {
   requesterKey?: string;
   // Contagem da pessoa só sobe na entrega (ver recordStickerSuccess).
   personPhone?: string;
-  personHistoryKind?: 'link' | 'upload';
+  personHistoryKind?: 'link' | 'upload' | 'grupo';
   personHistoryUrl?: string;
   dispatchedToWhatsApp?: boolean;
   timedOut?: boolean;
@@ -5817,6 +5817,33 @@ class WhatsAppBotManager extends EventEmitter {
     }
 
     const requesterName = resolveRequesterLabel(msg);
+    // Contagem por pessoa também para pedido pelo grupo (só quem já está
+    // cadastrado; não cria cadastro nem libera acesso de ninguém).
+    const senderKeyForCount = msg.key as { participant?: string; participantAlt?: string };
+    const countCandidates: Array<string | null | undefined> = [
+      senderKeyForCount.participant,
+      senderKeyForCount.participantAlt,
+    ];
+    const metaForCount = this.groupMetadataCache.get(jid)?.data;
+    const participantForCount = metaForCount
+      ? this.findGroupParticipant(metaForCount, countCandidates)
+      : null;
+    if (participantForCount) {
+      countCandidates.push(
+        participantForCount.phoneNumber,
+        participantForCount.jid,
+        participantForCount.id
+      );
+    }
+    let personPhoneForCount: string | undefined;
+    for (const candidate of countCandidates) {
+      if (!candidate) continue;
+      const phone = normalizePhone(candidate.split('@')[0].replace(/\D/g, ''));
+      if (phone && accessControl.get(phone)) {
+        personPhoneForCount = phone;
+        break;
+      }
+    }
     const urlValidation = socialUrl ? validateSocialMediaUrl(socialUrl) : null;
     const jobPlatform: InternalQueueJob['platform'] = urlValidation?.valid
       ? urlValidation.platform
@@ -5846,6 +5873,9 @@ class WhatsAppBotManager extends EventEmitter {
       sourceKey,
       dedupKey,
       requesterKey: senderId,
+      personPhone: personPhoneForCount,
+      personHistoryKind: 'grupo',
+      personHistoryUrl: socialUrl || undefined,
     };
 
     this.requestQueue.push(job);
