@@ -5480,7 +5480,7 @@ class WhatsAppBotManager extends EventEmitter {
           this.mentionStickerCooldown.set(jid, nowMs + 3000);
           try {
             await Promise.race([
-              sock.sendMessage(jid, { sticker: this.mentionSticker }, { useCachedGroupMetadata: true }),
+              sock.sendMessage(jid, { sticker: this.mentionSticker }, { useCachedGroupMetadata: true, quoted: msg }),
               new Promise((_, reject) => setTimeout(() => reject(new Error('timeout 8s')), 8000)),
             ]);
             console.log('[mention-sticker] figurinha enviada em', jid);
