@@ -5284,27 +5284,6 @@ class WhatsAppBotManager extends EventEmitter {
       return;
     }
 
-    if (cmd === 'ajuda') {
-      const guideText = [
-        'Guia pra criar figurinha 👇🏻',
-        '',
-        '1. Acesse o site do bot e informe seu número de telefone. 👉🏻 https://facasuafigurinhasom.onrender.com/',
-        '2. Após informar o número, você ficará com o acesso pendente.',
-        '3. Clique no botão “Peça liberação no grupo”. Você será direcionado ao grupo responsável pelas liberações. Ao chegar lá, marque a adm @𝔅𝔢𝔩𝔩𝔞 ou a @⁨~Ka⁩',
-        '4. Aguarde a ADM fazer a liberação do seu acesso.',
-        '5. Depois de liberado, volte ao site e clique em “Entrar” para fazer figurinhas normalmente.',
-        '6. 🚨 IMPORTANTE 🚨: Todas as figurinhas criadas pelo bot serão enviadas para o canal de figurinhas. Para receber as figurinhas que você criar, é necessário estar no canal. 👇🏻',
-        '',
-        'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
-      ].join('\n');
-      await sock
-        .sendMessage(jid, { text: guideText }, { quoted: msg, useCachedGroupMetadata: true })
-        .catch((err) => {
-          this.addLog('warn', `Não foi possível enviar o guia de ajuda: ${(err as Error).message}`);
-        });
-      return;
-    }
-
     const banCommands = (Array.isArray(cfg.commands.ban) && cfg.commands.ban.length > 0
       ? cfg.commands.ban
       : ['ban', 'kick']
