@@ -1284,6 +1284,11 @@ class WhatsAppBotManager extends EventEmitter {
       });
 
     this.inFlightGroupMetadata.set(jid, promise);
+    // Cache vencido ainda serve na hora; a renovacao acontece em segundo plano.
+    if (!forceRefresh && existing) {
+      void promise.catch(() => undefined);
+      return existing.data;
+    }
     return promise;
   }
 
