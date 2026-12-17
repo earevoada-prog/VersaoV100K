@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   ClipboardPaste,
   Clock,
+  Eye,
   FileVideo,
   Link2,
   Loader2,
@@ -135,6 +136,77 @@ function formatEtaLabel(job: PublicWebJobStatus, nowMs: number, fallbackWaitSec:
     return 'Quase pronto, finalizando em instantes...';
   }
   return `Vai ficar pronto em ~${remainingSec} segundo${remainingSec === 1 ? '' : 's'}`;
+}
+
+function ChannelViewsCounter() {
+  const [displayed, setDisplayed] = useState<number | null>(null);
+  const displayedRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const animateTo = (total: number) => {
+      const from =
+        displayedRef.current === null ? Math.max(0, total - 518) : displayedRef.current;
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || from >= total) {
+        displayedRef.current = total;
+        setDisplayed(total);
+        return;
+      }
+      const startedAt = performance.now();
+      const durationMs = 3800;
+      const step = (now: number) => {
+        if (cancelled) return;
+        const progress = Math.min((now - startedAt) / durationMs, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const value = Math.round(from + (total - from) * eased);
+        displayedRef.current = value;
+        setDisplayed(value);
+        if (progress < 1) {
+          rafRef.current = requestAnimationFrame(step);
+        } else {
+          rafRef.current = null;
+        }
+      };
+      rafRef.current = requestAnimationFrame(step);
+    };
+
+    const load = () => {
+      fetch('/api/public/channel-views')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled || !data?.ok) return;
+          const total = Number(data.totalViews);
+          if (Number.isFinite(total) && total > 0) animateTo(total);
+        })
+        .catch(() => {});
+    };
+
+    load();
+    // The server caches the channel query for 5 minutes and shares it
+    // across visitors, so this never hammers WhatsApp per visitor.
+    const timer = setInterval(load, 5 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  if (displayed === null) return null;
+  return (
+    <span
+      title="Views no canal"
+      className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#121318]/55 backdrop-blur-md px-2 py-[3px] text-white"
+    >
+      <Eye className="w-[11px] h-[11px] text-blue-400" />
+      <span className="text-[11px] font-semibold leading-none tabular-nums">
+        {displayed.toLocaleString('pt-BR')}
+      </span>
+    </span>
+  );
 }
 
 export function PublicHome({
@@ -631,6 +703,10 @@ export function PublicHome({
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
           {publicState.botName || 'Neitan'}
         </span>
+
+        <div className="flex-1 flex justify-center px-2">
+          <ChannelViewsCounter />
+        </div>
 
         <button
           type="button"
