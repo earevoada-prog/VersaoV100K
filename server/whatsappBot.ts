@@ -5333,16 +5333,16 @@ class WhatsAppBotManager extends EventEmitter {
         const nowMs = Date.now();
         this.pruneExpiredMap(this.mentionStickerCooldown, nowMs, 100);
         if ((this.mentionStickerCooldown.get(jid) || 0) <= nowMs) {
-          this.mentionStickerCooldown.set(jid, nowMs + 10000);
+          this.mentionStickerCooldown.set(jid, nowMs + 3000);
           try {
-            await sock.sendMessage(
-              jid,
-              { sticker: this.mentionSticker },
-              { quoted: msg, useCachedGroupMetadata: true }
-            );
+            await Promise.race([
+              sock.sendMessage(jid, { sticker: this.mentionSticker }, { useCachedGroupMetadata: true }),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('timeout 8s')), 8000)),
+            ]);
             console.log('[mention-sticker] figurinha enviada em', jid);
           } catch (err) {
             console.error('[mention-sticker] falha ao enviar figurinha:', err);
+            this.mentionStickerCooldown.delete(jid);
           }
         }
         return;
