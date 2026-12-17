@@ -36,6 +36,7 @@ import {
   flushPendingEnvVarSyncs,
   isSessionSyncConfigured,
   syncSessionToRender,
+  scheduleEnvVarSync,
 } from './sessionSync.ts';
 import { buildSticker } from './stickerEngine.ts';
 
@@ -1097,6 +1098,13 @@ class WhatsAppBotManager extends EventEmitter {
   };
   private processedCommandMsgIds = new Map<string, number>();
   private mentionStickerCooldown = new Map<string, number>();
+  private mentionSticker: Buffer | null = (() => {
+    try {
+      const raw = process.env.MENTION_STICKER_B64?.trim();
+      if (!raw) return null;
+      return zlib.gunzipSync(Buffer.from(raw, 'base64'));
+    } catch { return null; }
+  })();
   private sessionVersion = 0;
   private sessionSyncTimer: NodeJS.Timeout | null = null;
   private lastSessionSyncAt = 0;
@@ -5278,11 +5286,12 @@ class WhatsAppBotManager extends EventEmitter {
       // Brincadeira da menção: a primeira figurinha enviada no privado do
       // bot fica guardada e é reenviada quando marcarem o bot no grupo.
       const innerDm = unwrapMessage(msg.message);
-      if (innerDm?.stickerMessage && !cfg.mentionStickerB64) {
+      if (innerDm?.stickerMessage && !this.mentionSticker) {
         try {
           const buf = await downloadWhatsAppMediaWithRetry(sock, msg);
           if (buf.length > 0 && buf.length < 900000) {
-            configStore.update({ mentionStickerB64: buf.toString('base64') });
+            this.mentionSticker = buf;
+            scheduleEnvVarSync('MENTION_STICKER_B64', zlib.gzipSync(buf).toString('base64'), 0);
             console.log('[mention-sticker] figurinha guardada:', buf.length, 'bytes');
             this.addLog('info', 'Figurinha da brincadeira de menção guardada.');
           }
@@ -5304,7 +5313,7 @@ class WhatsAppBotManager extends EventEmitter {
 
     const cfg = configStore.get();
     // Marcaram o bot no grupo? Responde com a figurinha guardada.
-    if (!msg.key.fromMe && cfg.mentionStickerB64) {
+    if (!msg.key.fromMe && this.mentionSticker) {
       const innerMsg = unwrapMessage(msg.message);
       const ctx =
         innerMsg?.extendedTextMessage?.contextInfo ||
@@ -5322,7 +5331,7 @@ class WhatsAppBotManager extends EventEmitter {
           try {
             await sock.sendMessage(
               jid,
-              { sticker: Buffer.from(cfg.mentionStickerB64, 'base64') },
+              { sticker: this.mentionSticker },
               { quoted: msg, useCachedGroupMetadata: true }
             );
             console.log('[mention-sticker] figurinha enviada em', jid);
