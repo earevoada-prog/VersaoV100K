@@ -3024,6 +3024,31 @@ class WhatsAppBotManager extends EventEmitter {
         }
       });
 
+      // Nomes públicos do WhatsApp também chegam pela sincronização de
+      // contatos ao conectar: anota no cadastro de quem já está na lista.
+      const noteContactNames = (contacts: unknown) => {
+        if (!Array.isArray(contacts)) return;
+        for (const c of contacts as Array<Record<string, unknown>>) {
+          const name = String(c.notify || c.name || c.verifiedName || '').trim();
+          if (!name) continue;
+          accessControl.noteName(
+            [c.id, c.lid, c.phoneNumber, c.jid].filter(
+              (v): v is string => typeof v === 'string'
+            ),
+            name
+          );
+        }
+      };
+      sock.ev.on('contacts.upsert', (contacts) => {
+        if (this.sock === sock) noteContactNames(contacts);
+      });
+      sock.ev.on('contacts.update', (contacts) => {
+        if (this.sock === sock) noteContactNames(contacts);
+      });
+      sock.ev.on('messaging-history.set', ({ contacts }) => {
+        if (this.sock === sock) noteContactNames(contacts);
+      });
+
       sock.ev.on('group-participants.update', async (ev) => {
         if (this.sock !== sock) return;
         await this.handleGroupParticipantsUpdate(sock, ev);
