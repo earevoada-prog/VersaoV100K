@@ -2201,7 +2201,7 @@ class WhatsAppBotManager extends EventEmitter {
       botOnline: this.state === 'connected',
       groupConfigured: Boolean(cfg.targetGroupJid),
       groupName: cfg.targetGroupName || 'Grupo de Figurinhas',
-      groupInviteLink: cfg.targetGroupInviteLink || '',
+      groupInviteLink: cfg.targetGroupInviteLink || cfg.welcomeGroupInviteLink || '',
       channelConfigured: Boolean(cfg.targetChannelJid),
       channelName: cfg.targetChannelName || 'Canal As Figurinhas',
       channelInviteLink: cfg.targetChannelInviteLink || '',

@@ -663,11 +663,11 @@ export function PublicHome({
                 📖 Primeira vez aqui? Veja como usar
               </button>
             </div>
-            {publicState.channelInviteLink ? (
+            {publicState.groupInviteLink ? (
               <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-200 leading-relaxed">
-                Entre no canal para receber sua figurinha{' '}
+                Entre no grupo para pedir sua liberação{' '}
                 <a
-                  href={publicState.channelInviteLink}
+                  href={publicState.groupInviteLink}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-semibold text-blue-400 hover:text-blue-300 underline decoration-blue-400/70 underline-offset-4 transition-colors"
@@ -678,8 +678,7 @@ export function PublicHome({
               </p>
             ) : (
               <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-300 leading-relaxed">
-                Entre no canal
-                {publicState.channelName ? ` (${publicState.channelName})` : ''} para receber sua figurinha.
+                Entre no grupo para pedir sua liberação.
               </p>
             )}
           </div>
