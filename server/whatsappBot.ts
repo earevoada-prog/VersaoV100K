@@ -1104,6 +1104,8 @@ class WhatsAppBotManager extends EventEmitter {
   private lastGlobalSendAt = 0;
   private globalSendGateChain: Promise<unknown> = Promise.resolve();
   private globalCooldownUntil = 0;
+  private safetyCooldownStrikes = 0;
+  private lastSafetyCooldownAt = 0;
   private blockedGlobalRequests = 0;
   private globalLimitNoticeCooldowns = new Map<string, number>();
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
@@ -1567,10 +1569,10 @@ class WhatsAppBotManager extends EventEmitter {
     return {
       enabled: cfg.optimization.globalLimitEnabled ?? true,
       sentLastMinute: counts.sentLastMinute,
-      maxPerMinute: cfg.optimization.globalMaxStickersPerMinute || 15,
+      maxPerMinute: Math.min(cfg.optimization.globalMaxStickersPerMinute || 8, 8),
       sentLastHour: counts.sentLastHour,
-      maxPerHour: cfg.optimization.globalMaxStickersPerHour || 220,
-      minSendDelayMs: cfg.optimization.globalMinSendDelayMs ?? 800,
+      maxPerHour: Math.min(cfg.optimization.globalMaxStickersPerHour || 120, 120),
+      minSendDelayMs: Math.max(cfg.optimization.globalMinSendDelayMs ?? 2500, 2500),
       cooldownActiveUntil:
         this.globalCooldownUntil > now ? new Date(this.globalCooldownUntil).toISOString() : null,
       blockedRequests: this.blockedGlobalRequests,
@@ -1588,11 +1590,17 @@ class WhatsAppBotManager extends EventEmitter {
   private triggerGlobalSafetyCooldown(): void {
     const now = Date.now();
     const wasActive = this.globalCooldownUntil > now;
-    this.globalCooldownUntil = Math.max(this.globalCooldownUntil, now + 45_000);
+    // Escalating pause: repeated rate-limit signals mean the number is
+    // already flagged, so back off much harder each time (2m -> 5m -> 15m).
+    if (now - this.lastSafetyCooldownAt > 60 * 60 * 1000) this.safetyCooldownStrikes = 0;
+    this.safetyCooldownStrikes += 1;
+    this.lastSafetyCooldownAt = now;
+    const pauseMs = [120_000, 300_000, 900_000][Math.min(this.safetyCooldownStrikes - 1, 2)];
+    this.globalCooldownUntil = Math.max(this.globalCooldownUntil, now + pauseMs);
     if (!wasActive) {
       this.addLog(
         'warn',
-        'Proteção Anti-Ban: limite temporário do WhatsApp detectado. Pausando envios por 45s para proteger o número.'
+        `Proteção Anti-Ban: limite temporário do WhatsApp detectado. Pausando envios por ${Math.round(pauseMs / 1000)}s para proteger o número.`
       );
       this.emit('update', this.getSnapshot());
     }
@@ -1619,8 +1627,8 @@ class WhatsAppBotManager extends EventEmitter {
 
     const { sentLastMinute, sentLastHour } = this.pruneGlobalWindows(now);
     const activeCount = includeQueue ? this.activeWorkers : 0;
-    const maxPerMin = cfg.optimization.globalMaxStickersPerMinute || 15;
-    const maxPerHour = cfg.optimization.globalMaxStickersPerHour || 220;
+    const maxPerMin = Math.min(cfg.optimization.globalMaxStickersPerMinute || 8, 8);
+    const maxPerHour = Math.min(cfg.optimization.globalMaxStickersPerHour || 120, 120);
 
     if (sentLastMinute + activeCount >= maxPerMin) {
       return {
@@ -1703,14 +1711,25 @@ class WhatsAppBotManager extends EventEmitter {
         }
 
         // Plaintext channel broadcasts have no per-participant Signal fanout; keep a crisp 200ms pace
-        const configuredDelay = cfg.optimization.globalMinSendDelayMs ?? 800;
+        const configuredDelay = Math.max(cfg.optimization.globalMinSendDelayMs ?? 2500, 2500);
         const baseDelay = isChannel ? Math.min(configuredDelay, 200) : configuredDelay;
         if (baseDelay > 0 && this.lastGlobalSendAt > 0) {
-          const jitter = isChannel ? 0 : Math.floor(Math.random() * 180);
+          // Human-like irregular pacing: fixed intervals are a bot signal.
+          const jitter = isChannel ? 0 : Math.floor(Math.random() * 1500);
           const waitMs = this.lastGlobalSendAt + baseDelay + jitter - Date.now();
           if (waitMs > 0) {
             await this.sleepAbortable(waitMs, signal);
           }
+        }
+      }
+
+      // Burst guard: too many sends in a short window pauses everything.
+      if (enabled && !isChannel) {
+        const recent = this.globalSendTimestamps.filter((t) => Date.now() - t < 30_000);
+        if (recent.length >= 5) {
+          const waitMs = 30_000 - (Date.now() - recent[0]) + Math.floor(Math.random() * 5000);
+          this.addLog('warn', 'Proteção Anti-Ban: rajada de envios detectada, pausando para esfriar.');
+          await this.sleepAbortable(Math.max(0, waitMs), signal);
         }
       }
 
