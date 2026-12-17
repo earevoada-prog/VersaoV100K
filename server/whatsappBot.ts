@@ -4922,6 +4922,7 @@ class WhatsAppBotManager extends EventEmitter {
     // Direct send, not behind the group send lock: a reaction must not
     // wait behind sticker deliveries to confirm an admin command.
     {
+      const startedAt = Date.now();
       try {
         await Promise.race([
           sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }),
@@ -4929,7 +4930,9 @@ class WhatsAppBotManager extends EventEmitter {
             setTimeout(() => reject(new Error('Tempo limite ao reagir no grupo.')), 15000)
           ),
         ]);
+        console.log('[reaction] reação enviada em', Date.now() - startedAt, 'ms');
       } catch (err) {
+        console.log('[reaction] falha após', Date.now() - startedAt, 'ms:', (err as Error).message);
         this.addLog(
           'warn',
           `Não foi possível reagir ao comando no grupo: ${(err as Error).message}`
