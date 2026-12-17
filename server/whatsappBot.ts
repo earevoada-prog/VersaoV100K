@@ -5420,10 +5420,17 @@ class WhatsAppBotManager extends EventEmitter {
     if (this.isPrivateDmJid(jid)) {
       if (msg.key.fromMe) return;
       const cfg = configStore.get();
-      // Brincadeira da menção: a primeira figurinha enviada no privado do
-      // bot fica guardada e é reenviada quando marcarem o bot no grupo.
+      // Brincadeira da menção: a figurinha enviada no privado do bot fica
+      // guardada e é reenviada quando marcarem o bot no grupo. Trocar a
+      // figurinha: só o dono (MENTION_STICKER_OWNER) manda outra no privado
+      // e ela substitui a atual; figurinha de qualquer outra pessoa no
+      // privado é ignorada.
       const innerDm = unwrapMessage(msg.message);
-      if (innerDm?.stickerMessage && !this.mentionSticker) {
+      const ownerDigits = (process.env.MENTION_STICKER_OWNER || '').replace(/\D/g, '');
+      const senderDigits = [jid, (msg.key as { remoteJidAlt?: string }).remoteJidAlt || '']
+        .map((v) => v.split('@')[0].replace(/\D/g, ''));
+      const fromOwner = Boolean(ownerDigits) && senderDigits.includes(ownerDigits);
+      if (innerDm?.stickerMessage && (!this.mentionSticker || fromOwner)) {
         try {
           const buf = await downloadWhatsAppMediaWithRetry(sock, msg);
           if (buf.length > 0 && buf.length < 900000) {
