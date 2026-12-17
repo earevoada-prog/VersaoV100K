@@ -408,7 +408,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json({ ok: true, state: buildAdminStatePayload() });
   });
 
-  app.get('/api/admin/channel-views', requireAdmin, async (_req, res) => {
+  app.get('/api/public/channel-views', async (_req, res) => {
     try {
       const result = await whatsappBot.fetchChannelViews();
       res.json({ ok: true, ...result });
