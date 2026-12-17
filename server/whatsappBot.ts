@@ -5322,7 +5322,13 @@ class WhatsAppBotManager extends EventEmitter {
         innerMsg?.stickerMessage?.contextInfo;
       const mentioned: string[] = Array.isArray(ctx?.mentionedJid) ? ctx.mentionedJid : [];
       const botIds = this.getBotUserIdentifiers(sock);
-      const mentionedBot = mentioned.some((m) => botIds.has(this.extractJidUserPart(m)));
+      const textForMention = extractMessageText(msg) || '';
+      const mentionedBot =
+        mentioned.some((m) => botIds.has(this.extractJidUserPart(m))) ||
+        [...botIds].some((id) => id.length >= 8 && textForMention.includes('@' + id));
+      if (mentioned.length > 0) {
+        console.log('[mention-sticker] menções:', mentioned.join(','), 'botIds:', [...botIds].join(','), 'match:', mentionedBot);
+      }
       if (mentionedBot) {
         const nowMs = Date.now();
         this.pruneExpiredMap(this.mentionStickerCooldown, nowMs, 100);
