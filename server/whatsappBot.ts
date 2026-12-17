@@ -430,6 +430,10 @@ interface InternalQueueJob {
   sourceKey?: string;
   dedupKey?: string;
   requesterKey?: string;
+  // Contagem da pessoa só sobe na entrega (ver recordStickerSuccess).
+  personPhone?: string;
+  personHistoryKind?: 'link' | 'upload';
+  personHistoryUrl?: string;
   dispatchedToWhatsApp?: boolean;
   timedOut?: boolean;
   abortController?: AbortController;
@@ -5450,10 +5454,22 @@ class WhatsAppBotManager extends EventEmitter {
         participant?: string;
         participantAlt?: string;
       };
-      accessControl.noteName(
-        [key.participant, key.participantAlt, key.remoteJid, key.remoteJidAlt],
-        msg.pushName
-      );
+      const candidates: Array<string | null | undefined> = [
+        key.participant,
+        key.participantAlt,
+        key.remoteJid,
+        key.remoteJidAlt,
+      ];
+      // Quem fala pode vir só com LID: resolve o número pelos participantes
+      // do grupo já em cache.
+      if (jid.endsWith('@g.us')) {
+        const meta = this.groupMetadataCache.get(jid)?.data;
+        const participant = meta ? this.findGroupParticipant(meta, candidates) : null;
+        if (participant) {
+          candidates.push(participant.phoneNumber, participant.jid, participant.id);
+        }
+      }
+      accessControl.noteName(candidates, msg.pushName);
     }
 
     // Optional background cleanup for incoming private messages (never responds or slows down groups)
@@ -5852,6 +5868,7 @@ class WhatsAppBotManager extends EventEmitter {
     withAudio: boolean;
     requesterName?: string;
     clientIp?: string;
+    personPhone?: string;
   }): PublicWebJobStatus {
     const check = validateSocialMediaUrl(params.url);
     if (!check.valid) {
@@ -5952,6 +5969,9 @@ class WhatsAppBotManager extends EventEmitter {
       sourceKey,
       dedupKey,
       requesterKey: ipKey,
+      personPhone: params.personPhone,
+      personHistoryKind: 'link',
+      personHistoryUrl: check.url.toString(),
     };
 
     this.requestQueue.push(job);
@@ -6003,6 +6023,7 @@ class WhatsAppBotManager extends EventEmitter {
     withAudio: boolean;
     requesterName?: string;
     clientIp?: string;
+    personPhone?: string;
   }): PublicWebJobStatus {
     if (!params.isVideo || (params.mimeType || '').toLowerCase().startsWith('image/')) {
       throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
@@ -6108,6 +6129,8 @@ class WhatsAppBotManager extends EventEmitter {
       sourceKey,
       dedupKey,
       requesterKey: ipKey,
+      personPhone: params.personPhone,
+      personHistoryKind: 'upload',
     };
 
     this.requestQueue.push(job);
@@ -6468,6 +6491,20 @@ class WhatsAppBotManager extends EventEmitter {
         sendMs,
         totalMs,
       });
+
+      // Ranking/contagem da pessoa: só conta figurinha entregue, igual ao
+      // contador geral (antes contava no pedido, mesmo se desse erro).
+      if (job.personPhone) {
+        const person = accessControl.get(job.personPhone);
+        if (person) {
+          accessControl.registerUse(person, {
+            at: new Date().toISOString(),
+            kind: job.personHistoryKind || 'link',
+            url: job.personHistoryUrl,
+            stickerId: job.id,
+          });
+        }
+      }
 
       if (job.source === 'web') {
         saveStickerPreview(job.id, result.webpBuffer);

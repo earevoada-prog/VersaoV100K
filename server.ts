@@ -248,8 +248,8 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         withAudio,
         requesterName,
         clientIp: req.ip || 'public',
+        personPhone: person.phone,
       });
-      accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'link', url, stickerId: job.id });
       res.status(202).json({
         job,
         state: buildPublicStatePayload(),
@@ -329,9 +329,9 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
           withAudio,
           requesterName,
           clientIp: req.ip || 'public',
+          personPhone: person.phone,
         });
         handoffSucceeded = true;
-        accessControl.registerUse(person, { at: new Date().toISOString(), kind: 'upload', stickerId: job.id });
   
         res.status(202).json({
           job,
