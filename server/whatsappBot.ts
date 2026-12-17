@@ -1117,6 +1117,7 @@ class WhatsAppBotManager extends EventEmitter {
     { jids: string[]; timer: NodeJS.Timeout; sock: WASocket; firstQueuedAt: number }
   >();
   private recentWelcomedParticipants = new Map<string, number>();
+  private flushingWelcomeGroups = new Set<string>();
   private knownNewsletterJids = new Set<string>();
   private webJobs = new Map<string, PublicWebJobStatus>();
   private webIpCooldowns = new Map<string, number>();
@@ -3869,8 +3870,21 @@ class WhatsAppBotManager extends EventEmitter {
   }
 
   private async flushPendingWelcomeBatch(groupJid: string): Promise<void> {
+    if (this.flushingWelcomeGroups.has(groupJid)) return;
     const batch = this.pendingWelcomeBatches.get(groupJid);
     if (!batch) return;
+    this.flushingWelcomeGroups.add(groupJid);
+    try {
+      await this.flushPendingWelcomeBatchInner(groupJid, batch);
+    } finally {
+      this.flushingWelcomeGroups.delete(groupJid);
+    }
+  }
+
+  private async flushPendingWelcomeBatchInner(
+    groupJid: string,
+    batch: { jids: string[]; timer: NodeJS.Timeout; sock: WASocket; firstQueuedAt: number }
+  ): Promise<void> {
     clearTimeout(batch.timer);
     this.pendingWelcomeBatches.delete(groupJid);
 
@@ -3936,6 +3950,12 @@ class WhatsAppBotManager extends EventEmitter {
       try {
         await attemptWelcome();
       } catch (firstErr) {
+        if ((firstErr as Error).message.includes('Tempo limite')) {
+          // A timeout does not mean failure: the message may already
+          // have been delivered. Retrying here duplicated welcomes.
+          this.addLog('warn', 'Boas-vindas sem confirmação no tempo limite; não reenviando para não duplicar.', groupName);
+          return;
+        }
         this.addLog(
           'warn',
           `Boas-vindas falharam, limpando caches e tentando de novo: ${(firstErr as Error).message}`,
@@ -3946,6 +3966,7 @@ class WhatsAppBotManager extends EventEmitter {
         await attemptWelcome();
       }
 
+      console.log(`[welcome] enviadas para ${mentions.length} membro(s) em ${groupJid} as ${new Date().toISOString()}`);
       configStore.recordWelcome();
       this.addLog(
         'info',
