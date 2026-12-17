@@ -137,42 +137,6 @@ function formatEtaLabel(job: PublicWebJobStatus, nowMs: number, fallbackWaitSec:
   return `Vai ficar pronto em ~${remainingSec} segundo${remainingSec === 1 ? '' : 's'}`;
 }
 
-function MaintenanceCountdown() {
-  const [parts, setParts] = useState<[string, string, string]>(['--', '--', '--']);
-  useEffect(() => {
-    const target = new Date();
-    target.setHours(22, 33, 0, 0);
-    const tick = () => {
-      const diff = Math.max(0, target.getTime() - Date.now());
-      const totalSec = Math.floor(diff / 1000);
-      const pad = (n: number) => String(n).padStart(2, '0');
-      setParts([
-        pad(Math.floor(totalSec / 3600)),
-        pad(Math.floor((totalSec % 3600) / 60)),
-        pad(totalSec % 60),
-      ]);
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, []);
-  const labels = ['horas', 'minutos', 'segundos'];
-  return (
-    <div className="grid grid-cols-3 gap-3 sm:gap-4">
-      {parts.map((value, i) => (
-        <div key={labels[i]} className="flex flex-col items-center">
-          <span className="font-display text-5xl sm:text-6xl font-bold tabular-nums tracking-tight text-white">
-            {value}
-          </span>
-          <span className="mt-2 text-[11px] font-semibold uppercase tracking-widest text-zinc-300">
-            {labels[i]}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function PublicHome({
   publicState,
   onPublicStateUpdate,
@@ -632,23 +596,6 @@ export function PublicHome({
     : null;
   const activeBarPercent = trackedJob ? getJobProgressPercent(trackedJob) : 0;
   const isMaintenancePaused = Boolean(publicState.maintenanceMode);
-  const [maintenanceWindowOpen, setMaintenanceWindowOpen] = useState(() => {
-    const target = new Date();
-    target.setHours(22, 33, 0, 0);
-    return Date.now() < target.getTime();
-  });
-  useEffect(() => {
-    const target = new Date();
-    target.setHours(22, 33, 0, 0);
-    const ms = target.getTime() - Date.now();
-    if (ms <= 0) {
-      setMaintenanceWindowOpen(false);
-      return;
-    }
-    const id = setTimeout(() => setMaintenanceWindowOpen(false), ms);
-    return () => clearTimeout(id);
-  }, []);
-  const showMaintenanceScreen = !publicState.botOnline && maintenanceWindowOpen;
   const maintenanceNotice =
     publicState.maintenanceMessage ||
     'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
@@ -681,7 +628,7 @@ export function PublicHome({
       {/* Minimal Top Bar: Brand + ADM Gear only */}
       <header className="relative z-50 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-          {showMaintenanceScreen ? '' : publicState.botName || 'Neitan'}
+          {publicState.botName || 'Neitan'}
         </span>
 
         <button
@@ -696,23 +643,6 @@ export function PublicHome({
       </header>
 
       {/* Centered Single-Focus Dark Creator */}
-      {showMaintenanceScreen && (
-        <div className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6 text-center">
-          <p className="text-sm font-semibold uppercase tracking-[0.25em] text-amber-200/90 [text-shadow:0_2px_14px_rgba(0,0,0,0.6)]">
-            Estamos em atualização
-          </p>
-          <h2 className="font-display mt-4 text-3xl sm:text-4xl font-bold text-white text-balance [text-shadow:0_2px_18px_rgba(0,0,0,0.65)]">
-            O bot volta às 22:33
-          </h2>
-          <div className="mt-8 rounded-3xl border border-white/15 bg-[#121318]/70 px-8 py-6 backdrop-blur-md">
-            <MaintenanceCountdown />
-          </div>
-          <p className="mt-6 max-w-sm text-sm text-zinc-200 [text-shadow:0_1px_10px_rgba(0,0,0,0.7)]">
-            Obrigado pela paciência! Assim que voltar, você já pode fazer suas figurinhas com áudio.
-          </p>
-        </div>
-      )}
-      {!showMaintenanceScreen && (
       <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[8dvh] pb-6 sm:pt-[6dvh]">
         <div className="w-full max-w-lg space-y-4">
           <div className="text-center space-y-2.5">
@@ -1103,7 +1033,6 @@ export function PublicHome({
           )}
         </div>
       </main>
-      )}
 
       <footer className="relative z-10 py-3 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center shrink-0">
         <p className="text-[11px] text-zinc-400 tracking-wide">
