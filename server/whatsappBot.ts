@@ -5416,6 +5416,21 @@ class WhatsAppBotManager extends EventEmitter {
       this.processedWaMsgIds.set(waMsgKey, msgNow + WA_MSG_DEDUP_TTL_MS);
     }
 
+    // Nome público do WhatsApp: anota no cadastro de quem falou (grupo ou
+    // privado), pra lista e ranking do ADM mostrarem nome em vez de número.
+    if (!msg.key.fromMe && msg.pushName?.trim()) {
+      const key = msg.key as {
+        remoteJid?: string;
+        remoteJidAlt?: string;
+        participant?: string;
+        participantAlt?: string;
+      };
+      accessControl.noteName(
+        [key.participant, key.participantAlt, key.remoteJid, key.remoteJidAlt],
+        msg.pushName
+      );
+    }
+
     // Optional background cleanup for incoming private messages (never responds or slows down groups)
     if (this.isPrivateDmJid(jid)) {
       if (msg.key.fromMe) return;

@@ -425,6 +425,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json({
       people: accessControl.list().map((person) => ({
         phone: formatPhone(person.phone),
+        name: person.name || '',
         status: person.status,
         requestedAt: person.requestedAt,
         approvedAt: person.approvedAt,

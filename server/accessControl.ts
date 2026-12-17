@@ -31,6 +31,8 @@ export interface PersonRecord {
   bannedAt: string | null;
   lastUsedAt: string | null;
   stickersCount: number;
+  // Nome público do WhatsApp (pushName), capturado quando a pessoa fala no grupo.
+  name?: string;
   history: PersonHistoryEntry[];
   updatedAt?: string;
 }
@@ -94,6 +96,7 @@ function mergePeopleBackups(localB64: string, remoteB64: string | null): string 
     byPhone.set(phone, {
       ...winner,
       phone,
+      name: winner.name || loser.name,
       stickersCount: Math.max(winner.stickersCount || 0, loser.stickersCount || 0),
       history: [...historyByKey.values()]
         .sort((a, b) => a.at.localeCompare(b.at))
@@ -206,6 +209,27 @@ class AccessControlStore {
       }
     } catch {
       // Ephemeral disk write failure should not break sticker jobs.
+    }
+  }
+
+  // Guarda o nome público do WhatsApp da pessoa (vem junto da mensagem no
+  // grupo). Só grava quando muda, pra não pesar nem ficar salvando à toa.
+  noteName(candidates: Array<string | null | undefined>, rawName: string): void {
+    const name = String(rawName || '').trim().slice(0, 60);
+    if (!name) return;
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const digits = candidate.split('@')[0].replace(/\D/g, '');
+      const phone = normalizePhone(digits);
+      if (!phone) continue;
+      const rec = this.people.get(phone);
+      if (!rec) continue;
+      if (rec.name !== name) {
+        rec.name = name;
+        this.touch(rec);
+        this.save();
+      }
+      return;
     }
   }
 

@@ -90,6 +90,7 @@ export async function verifyAccessToken() {
 
 export interface PersonView {
   phone: string;
+  name?: string;
   status: 'pending' | 'approved' | 'banned';
   requestedAt: string;
   approvedAt: string | null;
