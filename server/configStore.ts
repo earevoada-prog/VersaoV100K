@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_ADMIN_PASSCODE_HASH } from './adminAuth.ts';
-import { scheduleEnvVarSync } from './sessionSync.ts';
+import { registerEnvVarMerger, scheduleEnvVarSync } from './sessionSync.ts';
 
 export type StickerFraming = 'cover' | 'contain';
 
@@ -243,14 +243,53 @@ function sanitizeChannels(rawChannels: unknown): ChannelConfig[] {
   return out;
 }
 
+
+// Counters only grow. A stale instance (deploy overlap, disk restored from
+// an older backup) must never write a smaller counter over a newer one:
+// observed 2026-12-17, totalStickers fell 173 -> 152 after a restart
+// because the env backup was stale and the disk copy was reset.
+const COUNTER_FIELDS = [
+  'totalStickers',
+  'totalAudioStickers',
+  'totalErrors',
+  'welcomesSent',
+  'channelStickersSent',
+] as const;
+
+function maxCountersInto(target: Record<string, unknown>, source: unknown): void {
+  if (!source || typeof source !== 'object') return;
+  const src = source as Record<string, unknown>;
+  for (const field of COUNTER_FIELDS) {
+    const a = Number(target[field]) || 0;
+    const b = Number(src[field]) || 0;
+    target[field] = Math.max(a, b);
+  }
+}
+
+function mergeConfigBackup(localValue: string, remoteValue: string | null): string {
+  if (!remoteValue) return localValue;
+  try {
+    const local = JSON.parse(Buffer.from(localValue, 'base64').toString('utf-8'));
+    const remote = JSON.parse(Buffer.from(remoteValue, 'base64').toString('utf-8'));
+    local.stats = local.stats || {};
+    maxCountersInto(local.stats, remote.stats);
+    return Buffer.from(JSON.stringify(local), 'utf-8').toString('base64');
+  } catch {
+    return localValue;
+  }
+}
+
 export class ConfigStore {
   private config: BotConfig;
   private booted = false;
 
   constructor() {
     ensureDataDir();
+    registerEnvVarMerger('ZAPSTICKER_CONFIG_B64', mergeConfigBackup);
     this.config = this.load();
     this.booted = true;
+    // Grava o resultado da mescla (disco x backup) de volta no backup.
+    this.persist(this.config);
   }
 
   private load(): BotConfig {
@@ -259,6 +298,22 @@ export class ConfigStore {
         const raw = fs.readFileSync(CONFIG_PATH, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<BotConfig> & { defaultFraming?: string };
         const normalized = this.normalizeLoaded(parsed);
+        // O disco pode ser uma copia antiga e o backup a mais nova (ou o
+        // contrario): contadores ficam sempre com o maior valor dos dois.
+        const envConfigB64 = process.env.ZAPSTICKER_CONFIG_B64?.trim();
+        if (envConfigB64) {
+          try {
+            const envParsed = JSON.parse(
+              Buffer.from(envConfigB64, 'base64').toString('utf-8')
+            ) as Partial<BotConfig>;
+            maxCountersInto(
+              normalized.stats as unknown as Record<string, unknown>,
+              envParsed.stats
+            );
+          } catch {
+            // Backup ilegivel: segue so com o disco.
+          }
+        }
         this.persist(normalized);
         return normalized;
       }
