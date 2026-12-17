@@ -10,6 +10,7 @@ export interface GroupConfig {
   name: string;
   enabled: boolean;
   welcomeEnabled: boolean;
+  mentionStickerB64?: string;
   totalStickers: number;
   lastActiveAt: string;
 }

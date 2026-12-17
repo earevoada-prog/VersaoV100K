@@ -1096,6 +1096,7 @@ class WhatsAppBotManager extends EventEmitter {
     flushAll() { this.store.clear(); },
   };
   private processedCommandMsgIds = new Map<string, number>();
+  private mentionStickerCooldown = new Map<string, number>();
   private sessionVersion = 0;
   private sessionSyncTimer: NodeJS.Timeout | null = null;
   private lastSessionSyncAt = 0;
@@ -5274,6 +5275,21 @@ class WhatsAppBotManager extends EventEmitter {
     if (this.isPrivateDmJid(jid)) {
       if (msg.key.fromMe) return;
       const cfg = configStore.get();
+      // Brincadeira da menção: a primeira figurinha enviada no privado do
+      // bot fica guardada e é reenviada quando marcarem o bot no grupo.
+      const innerDm = unwrapMessage(msg.message);
+      if (innerDm?.stickerMessage && !cfg.mentionStickerB64) {
+        try {
+          const buf = await downloadWhatsAppMediaWithRetry(sock, msg);
+          if (buf.length > 0 && buf.length < 900000) {
+            configStore.update({ mentionStickerB64: buf.toString('base64') });
+            console.log('[mention-sticker] figurinha guardada:', buf.length, 'bytes');
+            this.addLog('info', 'Figurinha da brincadeira de menção guardada.');
+          }
+        } catch (err) {
+          console.error('[mention-sticker] falha ao guardar figurinha:', err);
+        }
+      }
       if (cfg.clearPrivateChatsOnMessage) {
         const inner = unwrapMessage(msg.message);
         if (inner && !inner.protocolMessage && !inner.senderKeyDistributionMessage) {
@@ -5286,10 +5302,41 @@ class WhatsAppBotManager extends EventEmitter {
     // Strictly Group-Only
     if (!jid.endsWith('@g.us')) return;
 
+    const cfg = configStore.get();
+    // Marcaram o bot no grupo? Responde com a figurinha guardada.
+    if (!msg.key.fromMe && cfg.mentionStickerB64) {
+      const innerMsg = unwrapMessage(msg.message);
+      const ctx =
+        innerMsg?.extendedTextMessage?.contextInfo ||
+        innerMsg?.imageMessage?.contextInfo ||
+        innerMsg?.videoMessage?.contextInfo ||
+        innerMsg?.stickerMessage?.contextInfo;
+      const mentioned: string[] = Array.isArray(ctx?.mentionedJid) ? ctx.mentionedJid : [];
+      const botIds = this.getBotUserIdentifiers(sock);
+      const mentionedBot = mentioned.some((m) => botIds.has(this.extractJidUserPart(m)));
+      if (mentionedBot) {
+        const nowMs = Date.now();
+        this.pruneExpiredMap(this.mentionStickerCooldown, nowMs, 100);
+        if ((this.mentionStickerCooldown.get(jid) || 0) <= nowMs) {
+          this.mentionStickerCooldown.set(jid, nowMs + 10000);
+          try {
+            await sock.sendMessage(
+              jid,
+              { sticker: Buffer.from(cfg.mentionStickerB64, 'base64') },
+              { quoted: msg, useCachedGroupMetadata: true }
+            );
+            console.log('[mention-sticker] figurinha enviada em', jid);
+          } catch (err) {
+            console.error('[mention-sticker] falha ao enviar figurinha:', err);
+          }
+        }
+        return;
+      }
+    }
+
     const rawText = extractMessageText(msg);
     if (!rawText) return;
 
-    const cfg = configStore.get();
     const matchedPrefix = rawText.startsWith(cfg.prefix)
       ? cfg.prefix
       : rawText.startsWith('/')
