@@ -3613,6 +3613,7 @@ class WhatsAppBotManager extends EventEmitter {
     const cfg = configStore.get();
     const jid = cfg.targetChannelJid;
     if (!jid) throw new Error('Canal nao configurado.');
+    await (this.sock as any).subscribeNewsletterUpdates(jid).catch(() => null);
     let totalViews = 0;
     let messages = 0;
     let after = 0;
