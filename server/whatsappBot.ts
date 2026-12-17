@@ -48,7 +48,7 @@ const REQUESTER_DEDUP_TTL_MS = 5 * 60 * 1000;
 const GROUP_SOURCE_DEDUP_TTL_MS = 10 * 60 * 1000;
 const OUTPUT_HASH_DEDUP_TTL_MS = 10 * 60 * 1000;
 const WA_MSG_DEDUP_TTL_MS = 10 * 60 * 1000;
-const WELCOME_RECENT_DEDUP_TTL_MS = 60 * 1000;
+const WELCOME_RECENT_DEDUP_TTL_MS = 12 * 60 * 60 * 1000;
 
 export function formatPortugueseMentionsList(participantJids: string[]): {
   mentions: string[];
@@ -3813,6 +3813,15 @@ class WhatsAppBotManager extends EventEmitter {
         if (aliasUsers.some((u) => (this.recentWelcomedParticipants.get(`${groupJid}:${u}`) || 0) > now)) {
           continue;
         }
+        // Mark every alias (phone + LID) as welcomed at queue time, not
+        // only at send time: WhatsApp can redeliver the same join event
+        // with a different identifier, which used to duplicate welcomes.
+        for (const u of aliasUsers) {
+          this.recentWelcomedParticipants.set(
+            `${groupJid}:${u}`,
+            now + WELCOME_RECENT_DEDUP_TTL_MS
+          );
+        }
         joinersToQueue.push(entry.primary);
       }
 
@@ -3877,7 +3886,6 @@ class WhatsAppBotManager extends EventEmitter {
       const userPart = this.extractJidUserPart(jid);
       if (!userPart) continue;
       const dedupKey = `${groupJid}:${userPart}`;
-      if ((this.recentWelcomedParticipants.get(dedupKey) || 0) > now) continue;
       this.recentWelcomedParticipants.set(dedupKey, now + WELCOME_RECENT_DEDUP_TTL_MS);
       eligibleJids.push(jid);
     }
