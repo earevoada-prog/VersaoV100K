@@ -3618,7 +3618,7 @@ class WhatsAppBotManager extends EventEmitter {
     let after = 0;
     let sample: unknown = null;
     for (let page = 0; page < 20; page++) {
-      const batch: any = await (this.sock as any).newsletterFetchMessages(jid, 100, 0, after);
+      const batch: any = await (this.sock as any).newsletterFetchMessages(jid, 50, undefined, after || undefined);
       const list: any[] = Array.isArray(batch) ? batch : batch?.messages || [];
       if (!sample && list.length > 0) sample = list[0];
       if (list.length === 0) break;
@@ -3629,7 +3629,7 @@ class WhatsAppBotManager extends EventEmitter {
       }
       const last = list[list.length - 1];
       const nextAfter = Number(last?.serverId ?? last?.key?.serverId ?? last?.id ?? 0);
-      if (!nextAfter || nextAfter === after || list.length < 100) break;
+      if (!nextAfter || nextAfter === after || list.length < 50) break;
       after = nextAfter;
     }
     return { totalViews, messages, sample };
