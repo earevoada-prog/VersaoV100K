@@ -141,7 +141,7 @@ function MaintenanceCountdown() {
   const [parts, setParts] = useState<[string, string, string]>(['--', '--', '--']);
   useEffect(() => {
     const target = new Date();
-    target.setHours(22, 27, 0, 0);
+    target.setHours(22, 33, 0, 0);
     const tick = () => {
       const diff = Math.max(0, target.getTime() - Date.now());
       const totalSec = Math.floor(diff / 1000);
@@ -634,12 +634,12 @@ export function PublicHome({
   const isMaintenancePaused = Boolean(publicState.maintenanceMode);
   const [maintenanceWindowOpen, setMaintenanceWindowOpen] = useState(() => {
     const target = new Date();
-    target.setHours(22, 27, 0, 0);
+    target.setHours(22, 33, 0, 0);
     return Date.now() < target.getTime();
   });
   useEffect(() => {
     const target = new Date();
-    target.setHours(22, 27, 0, 0);
+    target.setHours(22, 33, 0, 0);
     const ms = target.getTime() - Date.now();
     if (ms <= 0) {
       setMaintenanceWindowOpen(false);
@@ -702,7 +702,7 @@ export function PublicHome({
             Estamos em atualização
           </p>
           <h2 className="font-display mt-4 text-3xl sm:text-4xl font-bold text-white text-balance [text-shadow:0_2px_18px_rgba(0,0,0,0.65)]">
-            O bot volta às 22:27
+            O bot volta às 22:33
           </h2>
           <div className="mt-8 rounded-3xl border border-white/15 bg-[#121318]/70 px-8 py-6 backdrop-blur-md">
             <MaintenanceCountdown />
