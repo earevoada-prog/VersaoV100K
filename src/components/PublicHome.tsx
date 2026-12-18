@@ -712,7 +712,7 @@ export function PublicHome({
     'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
 
   return (
-    <div className="relative min-h-[100dvh] bg-[#09090B] text-zinc-100 flex flex-col overflow-hidden">
+    <div className="relative min-h-[100dvh] text-zinc-100 flex flex-col overflow-hidden">
       {/* Animated background: muted loop, poster first, hidden when the
           visitor prefers reduced motion. */}
       <div
