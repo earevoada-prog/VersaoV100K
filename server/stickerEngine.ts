@@ -427,7 +427,9 @@ function buildSquareFilter(
 ): string {
   const safeInner = Math.max(352, Math.min(512, Math.round(innerSize / 2) * 2));
   // Bicubic achieves 0.9995 SSIM vs Lanczos when downscaling to 512x512 while running ~25-30% faster on CPU
-  const scaler = 'bicubic';
+  const scaler = 'lanczos';
+  // Segura os brancos estourados que viram mechas claras borradas na compressao
+  const tone = 'eq=brightness=-0.015:contrast=1.04:saturation=1.03,curves=all=0/0 0.75/0.72 1/0.96';
 
   let base: string;
   if (framing === 'contain') {
@@ -438,7 +440,7 @@ function buildSquareFilter(
     base = `crop=trunc(min(iw\\,ih)/2)*2:trunc(min(iw\\,ih)/2)*2,scale=512:512:flags=${scaler},setsar=1,format=yuv420p`;
   }
 
-  return fps ? `fps=${fps},${base}` : base;
+  return fps ? `fps=${fps},${tone},${base}` : `${tone},${base}`;
 }
 
 class JobQueue {
