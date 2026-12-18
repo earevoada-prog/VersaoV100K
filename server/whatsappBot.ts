@@ -5134,26 +5134,42 @@ class WhatsAppBotManager extends EventEmitter {
       : [];
     let phone: string | null = null;
     let mentionJid: string | undefined;
+    // A marcacao pode vir como LID sem numero; se ela nao resolver, ainda
+    // tenta o numero digitado no texto e o autor da mensagem citada, em vez
+    // de desistir e pedir pra marcar de novo.
     const candidates: string[] = [...mentionedJids];
-    if (candidates.length === 0) {
-      const typed = restText.match(/(?:^|[\s@+])(\d{8,15})(?=$|[\s,.;:!?)])/);
-      if (typed?.[1]) candidates.push(typed[1]);
-    }
-    if (candidates.length === 0 && ctx?.participant) candidates.push(ctx.participant);
+    const typed = restText.match(/(?:^|[\s@+])(\d{8,15})(?=$|[\s,.;:!?)])/);
+    if (typed?.[1]) candidates.push(typed[1]);
+    if (ctx?.participant) candidates.push(ctx.participant);
 
-    for (const candidate of candidates) {
-      const participant = this.findGroupParticipant(meta, [candidate], true);
-      const rawPhone =
-        participant?.phoneNumber ||
-        (candidate.endsWith('@s.whatsapp.net') ? candidate : '') ||
-        (/^\d{8,15}$/.test(candidate) ? candidate : '');
-      const normalized = rawPhone ? normalizePhone(this.extractJidUserPart(rawPhone)) : null;
-      if (normalized) {
-        phone = normalized;
-        mentionJid = participant?.id || candidate;
-        break;
+    const resolveFrom = (metadata: typeof meta): boolean => {
+      for (const candidate of candidates) {
+        const participant = this.findGroupParticipant(metadata, [candidate], true);
+        const rawPhone =
+          participant?.phoneNumber ||
+          participant?.jid ||
+          (candidate.endsWith('@s.whatsapp.net') ? candidate : '') ||
+          (/^\d{8,15}$/.test(candidate) ? candidate : '');
+        const normalized = rawPhone ? normalizePhone(this.extractJidUserPart(rawPhone)) : null;
+        if (normalized) {
+          phone = normalized;
+          mentionJid = participant?.id || candidate;
+          return true;
+        }
       }
+      return false;
+    };
+
+    if (!resolveFrom(meta)) {
+      // Cache pode estar sem o telefone de quem acabou de entrar: busca os
+      // dados frescos do grupo uma vez e tenta de novo antes de desistir.
+      const fresh = await this.getCachedGroupMetadata(jid, true).catch(() => null);
+      if (fresh) resolveFrom(fresh);
     }
+    console.log(
+      '[access-cmd]', cmd, 'mencoes:', mentionedJids.join(',') || '(nenhuma)',
+      'resolvido:', phone ? 'sim' : 'nao'
+    );
 
     if (!phone) {
       await reply(
