@@ -133,7 +133,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                   {entry.name ? (
                     <><span className="font-semibold">{entry.name}</span>{' '}<span className="font-mono text-[11px] text-zinc-500">••••{entry.phone.replace(/\D/g, '').slice(-4)}</span></>
                   ) : (
-                    <span className="font-mono">{entry.phone}</span>
+                    <span className="font-mono text-zinc-400">••••{entry.phone.replace(/\D/g, '').slice(-4)}</span>
                   )}
                 </span>
                 <strong className="shrink-0">{entry.count}</strong>
