@@ -1832,6 +1832,7 @@ class WhatsAppBotManager extends EventEmitter {
     const bundle: Record<string, string> = {};
     const senderKeys: { file: string; mtimeMs: number }[] = [];
     const preKeys: { file: string; mtimeMs: number }[] = [];
+    const sessionKeys: { file: string; mtimeMs: number }[] = [];
     for (const file of fs.readdirSync(AUTH_DIR)) {
       if (file.endsWith('.tmp') || file.endsWith('.bak')) continue;
       const fullPath = path.join(AUTH_DIR, file);
@@ -1843,6 +1844,8 @@ class WhatsAppBotManager extends EventEmitter {
         senderKeys.push({ file, mtimeMs: stat.mtimeMs });
       } else if (file.startsWith('pre-key-')) {
         preKeys.push({ file, mtimeMs: stat.mtimeMs });
+      } else if (file.startsWith('session-')) {
+        sessionKeys.push({ file, mtimeMs: stat.mtimeMs });
       }
     }
     let b64 = encode(bundle);
@@ -1866,8 +1869,9 @@ class WhatsAppBotManager extends EventEmitter {
         added += 1;
       }
     };
+    fill(sessionKeys, Number.POSITIVE_INFINITY);
     fill(senderKeys, Number.POSITIVE_INFINITY);
-    fill(preKeys, 150);
+    fill(preKeys, 50);
     const keptSenderKeys = Object.keys(bundle).filter((f) =>
       f.startsWith('sender-key-')
     ).length;
@@ -1912,7 +1916,7 @@ class WhatsAppBotManager extends EventEmitter {
       const preKeys = files
         .filter(({ f }) => f.startsWith('pre-key-'))
         .sort((a, b) => b.mtimeMs - a.mtimeMs);
-      for (const { f } of preKeys.slice(100)) remove(f);
+      for (const { f } of preKeys.slice(400)) remove(f);
       // Chaves de sincronizacao antigas: mantem as 3 mais novas de cada tipo.
       const syncKeys = new Map<string, typeof files>();
       for (const item of files.filter(({ f }) => f.startsWith('app-state-sync-key-'))) {
@@ -1929,8 +1933,8 @@ class WhatsAppBotManager extends EventEmitter {
       // chave velha so causa falha de leitura; o WhatsApp cria nova quando
       // a pessoa volta a falar. Prazos conservadores pra nao quebrar nada.
       for (const { f, mtimeMs } of files) {
-        if (f.startsWith('sender-key-') && now - mtimeMs > 3 * dayMs) remove(f);
-        else if (f.startsWith('session-') && now - mtimeMs > 7 * dayMs) remove(f);
+        if (f.startsWith('sender-key-') && now - mtimeMs > 30 * dayMs) remove(f);
+        else if (f.startsWith('session-') && now - mtimeMs > 30 * dayMs) remove(f);
       }
       if (removed > 0) {
         console.log('[auth-cleanup] chaves antigas removidas:', removed);
