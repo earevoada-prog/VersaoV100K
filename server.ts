@@ -446,6 +446,11 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.type('image/webp').sendFile(file);
   });
 
+  app.post('/api/admin/bot/welcome-test', requireAdmin, async (_req, res) => {
+    const ok = await whatsappBot.sendWelcomeTest().catch(() => false);
+    res.json({ ok });
+  });
+
   app.post('/api/admin/people/approve-group-members', requireAdmin, async (_req, res) => {
     const result = await whatsappBot.approvePendingGroupMembers();
     res.json({ ok: true, ...result });

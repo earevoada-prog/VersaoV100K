@@ -4332,6 +4332,24 @@ class WhatsAppBotManager extends EventEmitter {
     this.privateClearTimers.set(jid, timer);
   }
 
+  async sendWelcomeTest(): Promise<boolean> {
+    const cfg = configStore.get();
+    const groupJid = cfg.welcomeGroupJid || cfg.targetGroupJid || cfg.groups[0]?.jid;
+    if (!groupJid || !this.sock || this.state !== 'connected') return false;
+    const { text } = buildGroupWelcomeMessage({
+      participantJids: [],
+      groupName: cfg.welcomeGroupName || cfg.targetGroupName || 'nosso grupo',
+      botName: cfg.botName || 'Neitan',
+      template: cfg.welcomeMessage || DEFAULT_WELCOME_MESSAGE,
+      botLink: cfg.welcomeBotLink || '',
+      channelLink: cfg.welcomeChannelLink || cfg.targetChannelInviteLink || '',
+    });
+    const cleanText = text.replace(/\s*\{mencoes\}/gi, '').replace(/\s*\{saudacao\}/gi, '');
+    await this.sock.sendMessage(groupJid, { text: cleanText }, { useCachedGroupMetadata: true });
+    console.log('[welcome] teste enviado ao grupo');
+    return true;
+  }
+
   async approvePendingGroupMembers(): Promise<{ approved: string[]; stillPending: string[] }> {
     const cfg = configStore.get();
     const groupJid = cfg.welcomeGroupJid || cfg.targetGroupJid || cfg.groups[0]?.jid;

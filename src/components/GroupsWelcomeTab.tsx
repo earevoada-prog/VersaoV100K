@@ -33,6 +33,7 @@ import {
   syncWhatsAppGroups,
   updateBotConfig,
   verifyTargetChannel,
+  sendWelcomeTest,
   verifyWelcomeGroup,
 } from '../api';
 import type { ChannelLookupPreview, DashboardState, GroupLookupPreview } from '../types';
@@ -884,6 +885,13 @@ export function GroupsWelcomeTab({
                 >
                   <Save className="w-4 h-4" />
                   {savingWelcome ? 'Salvando...' : 'Salvar boas-vindas'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void sendWelcomeTest(adminToken)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Enviar teste no grupo
                 </button>
                 <button
                   type="button"

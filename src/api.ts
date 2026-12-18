@@ -329,6 +329,10 @@ export async function verifyTargetGroup(token: string) {
   );
 }
 
+export async function sendWelcomeTest(token: string) {
+  return apiFetch<{ ok: boolean }>('/api/admin/bot/welcome-test', { method: 'POST', body: JSON.stringify({}) }, token);
+}
+
 export async function syncWelcomeGroupByLink(token: string, inviteLink: string) {
   return apiFetch<DashboardState>(
     '/api/admin/bot/sync-welcome-group-link',
