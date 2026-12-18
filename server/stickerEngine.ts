@@ -941,10 +941,10 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
             : clampedDuration <= 6.0
               ? [
                   {
-                    fps: Math.min(targetFps, 8),
-                    quality: 58,
+                    fps: 8,
+                    quality: 66,
                     duration: clampedDuration,
-                    compressionLevel: 2,
+                    compressionLevel: 4,
                     innerSize: 512,
                   },
                   { fps: 7, quality: 44, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
@@ -967,10 +967,10 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
               : clampedDuration <= 8.0
                 ? [
                     {
-                      fps: Math.min(targetFps, 7),
-                      quality: 50,
+                      fps: 7,
+                      quality: 58,
                       duration: clampedDuration,
-                      compressionLevel: 2,
+                      compressionLevel: 4,
                       innerSize: 512,
                     },
                     { fps: 6, quality: 40, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
@@ -998,10 +998,10 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
                   ]
                 : [
                     {
-                      fps: clampedDuration >= 8.5 ? 6 : Math.min(targetFps, 7),
-                      quality: 45,
+                      fps: 7,
+                      quality: 55,
                       duration: clampedDuration,
-                      compressionLevel: 2,
+                      compressionLevel: 4,
                       innerSize: 512,
                     },
                     {
