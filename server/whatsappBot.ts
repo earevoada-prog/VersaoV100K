@@ -4050,7 +4050,7 @@ class WhatsAppBotManager extends EventEmitter {
         const botIdsNow = this.getBotUserIdentifiers(sock);
         const ownerPhone = String(process.env.MENTION_STICKER_OWNER || '').replace(/\D/g, '');
         // Isento permanente da lista negra (ADM), pedido do dono em 2026-12-18
-        const blacklistExempt = new Set(['5516997894643']);
+        const blacklistExempt = new Set(['5516997894643', '269681113980962']);
         const current = new Set((cfgNow.blacklistPhones || []).map((n) => String(n).replace(/\D/g, '')));
         let changed = false;
         for (const entry of participantEntries) {
@@ -4088,7 +4088,7 @@ class WhatsAppBotManager extends EventEmitter {
           const phones = entry.aliases
             .map((a) => this.extractJidUserPart(a).replace(/\D/g, ''))
             .filter((n) => n.length >= 12);
-          const hit = phones.find((n) => blacklist.has(n) && n !== '5516997894643');
+          const hit = phones.find((n) => blacklist.has(n) && n !== '5516997894643' && n !== '269681113980962');
           if (hit) {
             toRemove.push(entry.primary);
             accessControl.remove(hit);
