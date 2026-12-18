@@ -2895,7 +2895,10 @@ class WhatsAppBotManager extends EventEmitter {
                     .map((pt: { id?: string }) => pt.id)
                     .filter((id): id is string => Boolean(id));
                   if (participants.length > 0 && typeof sock.assertSessions === 'function') {
-                    await sock.assertSessions(participants, false).catch(() => {});
+                    // Forca sessao nova com cada participante: sessao velha/dessincronizada
+                    // fazia o bot nao conseguir ler comando nenhum do grupo.
+                    await sock.assertSessions(participants, true).catch(() => {});
+                    console.log('[session-repair] sessoes forcadas:', participants.length);
                   }
                 })
                 .catch(() => {});
