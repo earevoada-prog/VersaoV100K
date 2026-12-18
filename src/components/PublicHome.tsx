@@ -717,7 +717,7 @@ export function PublicHome({
           visitor prefers reduced motion. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 bg-[linear-gradient(180deg,rgba(10,8,25,0.32),rgba(10,8,25,0.45)_55%,rgba(8,8,14,0.82))]"
+        className="pointer-events-none fixed inset-0 bg-[linear-gradient(180deg,rgba(10,8,25,0.18),rgba(10,8,25,0.28)_55%,rgba(8,8,14,0.62))]"
       />
       {/* Minimal Top Bar: Brand + ADM Gear only */}
       <header className="relative z-50 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
