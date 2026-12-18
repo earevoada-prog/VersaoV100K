@@ -3062,6 +3062,14 @@ class WhatsAppBotManager extends EventEmitter {
         if (this.sock !== sock) return;
         if (type !== 'notify' && type !== 'append') return;
         for (const msg of messages) {
+          // Diagnostico do status do grupo: registra o formato que chega.
+          if (msg.key?.remoteJid?.endsWith('@g.us')) {
+            const m = msg as { isGroupStatus?: boolean; statusKind?: string };
+            const keys = msg.message ? Object.keys(msg.message).join(',') : '(sem conteudo)';
+            if (m.isGroupStatus || m.statusKind || keys.includes('groupStatus') || keys.includes('status')) {
+              console.log('[group-status] chegou:', type, 'isGroupStatus:', Boolean(m.isGroupStatus), 'statusKind:', m.statusKind || '-', 'chaves:', keys);
+            }
+          }
           if (type === 'append') {
             // Retry deliveries arrive as append; only take fresh group
             // commands, never replay old history.
@@ -3069,7 +3077,13 @@ class WhatsAppBotManager extends EventEmitter {
             if (!msg.key?.remoteJid?.endsWith('@g.us')) continue;
             if (!ts || Date.now() - ts > 5 * 60 * 1000) continue;
             const text = extractMessageText(msg) || '';
-            if (!/^[!/](liberar|banir|desbanir|ban|kick)\b/i.test(text.trim())) continue;
+            const isStatus = Boolean(
+              (msg as { isGroupStatus?: boolean }).isGroupStatus ||
+                (msg as { statusKind?: string }).statusKind === 'group' ||
+                (msg.message as Record<string, unknown> | null)?.groupStatusMessageV2 ||
+                (msg.message as Record<string, unknown> | null)?.groupStatusMessage
+            );
+            if (!isStatus && !/^[!/](liberar|banir|desbanir|ban|kick)\b/i.test(text.trim())) continue;
           }
           const dedupId = msg.key?.id ? `${msg.key.remoteJid}:${msg.key.id}` : '';
           if (dedupId) {
@@ -5456,7 +5470,9 @@ class WhatsAppBotManager extends EventEmitter {
       (raw.groupStatusMessageV2 as { message?: unknown } | undefined)?.message ||
         (raw.groupStatusMessage as { message?: unknown } | undefined)?.message
     );
-    const flagged = (msg as { isGroupStatus?: boolean }).isGroupStatus === true;
+    const flagged =
+      (msg as { isGroupStatus?: boolean }).isGroupStatus === true ||
+      (msg as { statusKind?: string }).statusKind === 'group';
     if (!hasWrapper && !flagged) return false;
     // Reacao/comentario/apagar em status de outra pessoa tambem vem marcado
     // como status de grupo, mas nao e postagem: nao pune.
