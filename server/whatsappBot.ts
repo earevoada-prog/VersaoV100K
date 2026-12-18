@@ -4039,6 +4039,32 @@ class WhatsAppBotManager extends EventEmitter {
       }
 
       const cfg = configStore.get();
+
+      // Lista negra: quem esta nela e removido na hora se voltar ao grupo,
+      // e perde o acesso ao site. Vale mesmo com boas-vindas desligadas.
+      const blacklist = new Set((cfg.blacklistPhones || []).map((n) => String(n).replace(/\D/g, '')));
+      if (blacklist.size > 0) {
+        const toRemove: string[] = [];
+        for (const entry of participantEntries) {
+          const phones = entry.aliases
+            .map((a) => this.extractJidUserPart(a).replace(/\D/g, ''))
+            .filter((n) => n.length >= 12);
+          const hit = phones.find((n) => blacklist.has(n));
+          if (hit) {
+            toRemove.push(entry.primary);
+            accessControl.remove(hit);
+          }
+        }
+        if (toRemove.length > 0) {
+          console.log('[blacklist] removendo do grupo:', toRemove.join(','));
+          await sock.groupParticipantsUpdate(groupJid, toRemove, 'remove').catch((err) => {
+            console.log('[blacklist] falha ao remover:', (err as Error).message);
+          });
+          this.groupMetadataCache.delete(groupJid);
+          return;
+        }
+      }
+
       if (!cfg.welcomeEnabled) return;
 
       const group = cfg.groups.find((g) => g.jid === groupJid);

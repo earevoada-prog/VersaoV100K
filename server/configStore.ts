@@ -79,6 +79,7 @@ export interface BotConfig {
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
   welcomeEnabled: boolean;
+  blacklistPhones: string[];
   welcomeGroupJid: string | null;
   welcomeGroupName: string;
   welcomeGroupInviteLink: string;
@@ -131,6 +132,7 @@ export const DEFAULT_CONFIG: BotConfig = {
   clearPrivateChatsOnMessage: false,
   autoRegisterGroups: false,
   welcomeEnabled: true,
+  blacklistPhones: ["5512981027297", "5588996262938", "5519996872678", "5581997600400", "5511945144233", "5581996718533", "5519998954228"],
   welcomeGroupJid: '120363429927482362@g.us',
   welcomeGroupName: 'Figurinhas com Áudio',
   welcomeGroupInviteLink: 'https://chat.whatsapp.com/Eq2gybtUt3L8YqYWeXV7EN',
@@ -404,6 +406,10 @@ export class ConfigStore {
         typeof parsed.welcomeEnabled === 'boolean'
           ? parsed.welcomeEnabled
           : DEFAULT_CONFIG.welcomeEnabled,
+      blacklistPhones: Array.from(new Set([
+        ...DEFAULT_CONFIG.blacklistPhones,
+        ...(Array.isArray(parsed.blacklistPhones) ? parsed.blacklistPhones.filter((v: unknown) => typeof v === 'string') : []),
+      ])),
       welcomeGroupJid:
         typeof parsed.welcomeGroupJid === 'string' && parsed.welcomeGroupJid.endsWith('@g.us')
           ? parsed.welcomeGroupJid
@@ -639,6 +645,9 @@ export class ConfigStore {
       autoRegisterGroups: patch.autoRegisterGroups ?? this.config.autoRegisterGroups,
       welcomeEnabled:
         typeof patch.welcomeEnabled === 'boolean' ? patch.welcomeEnabled : this.config.welcomeEnabled,
+      blacklistPhones: Array.isArray(patch.blacklistPhones)
+        ? Array.from(new Set(patch.blacklistPhones.filter((v: unknown) => typeof v === 'string')))
+        : this.config.blacklistPhones,
       welcomeGroupJid:
         patch.welcomeGroupJid === null
           ? null
