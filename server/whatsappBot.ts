@@ -5442,6 +5442,100 @@ class WhatsAppBotManager extends EventEmitter {
     }
   }
 
+  // Status do grupo: so ADM pode postar. Membro comum que posta status tem
+  // o status excluido, e removido do grupo e perde o acesso ao site.
+  // Retorna true quando a mensagem era um status de grupo (tratado ou de ADM).
+  private async handleGroupStatusGuard(
+    sock: WASocket,
+    jid: string,
+    msg: WAMessage
+  ): Promise<boolean> {
+    const raw = msg.message as Record<string, unknown> | null;
+    if (!raw || msg.key.fromMe) return false;
+    const hasWrapper = Boolean(
+      (raw.groupStatusMessageV2 as { message?: unknown } | undefined)?.message ||
+        (raw.groupStatusMessage as { message?: unknown } | undefined)?.message
+    );
+    const flagged = (msg as { isGroupStatus?: boolean }).isGroupStatus === true;
+    if (!hasWrapper && !flagged) return false;
+    // Reacao/comentario/apagar em status de outra pessoa tambem vem marcado
+    // como status de grupo, mas nao e postagem: nao pune.
+    const addonKeys = [
+      'reactionMessage', 'encReactionMessage', 'protocolMessage',
+      'pollUpdateMessage', 'encCommentMessage', 'commentMessage',
+      'senderKeyDistributionMessage', 'keepInChatMessage', 'pinInChatMessage',
+    ];
+    const inner = (hasWrapper
+      ? ((raw.groupStatusMessageV2 as { message?: Record<string, unknown> })?.message ||
+          (raw.groupStatusMessage as { message?: Record<string, unknown> })?.message)
+      : raw) as Record<string, unknown> | undefined;
+    if (!inner) return true;
+    const contentKeys = Object.keys(inner).filter(
+      (k) => inner[k] && k !== 'messageContextInfo' && !addonKeys.includes(k)
+    );
+    if (contentKeys.length === 0) return true;
+
+    const cfg = configStore.get();
+    if (!cfg.groups.some((g) => g.jid === jid)) return true;
+
+    let meta = await this.getCachedGroupMetadata(jid, false).catch(() => null);
+    const senderKey = msg.key as { participant?: string | null; participantAlt?: string | null };
+    let sender = meta
+      ? this.findGroupParticipant(meta, [senderKey.participant, senderKey.participantAlt], true)
+      : null;
+    if (!sender || !meta) {
+      meta = (await this.getCachedGroupMetadata(jid, true).catch(() => null)) || meta;
+      sender = meta
+        ? this.findGroupParticipant(meta, [senderKey.participant, senderKey.participantAlt], true)
+        : sender;
+    }
+    if (!meta || !sender) {
+      console.log('[group-status] nao identifiquei o autor do status em', jid);
+      return true;
+    }
+    if (sender.admin === 'admin' || sender.admin === 'superadmin') return true;
+
+    const bot = this.isBotParticipantInGroup(sock, meta);
+    if (!bot.isAdmin) {
+      this.addLog('warn', 'Status de grupo postado por membro comum, mas o bot nao e ADM pra excluir/remover.', meta.subject || jid);
+      return true;
+    }
+
+    console.log('[group-status] status de membro comum detectado, excluindo e removendo autor');
+    try {
+      await Promise.race([
+        sock.sendMessage(jid, { delete: msg.key }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Tempo limite ao excluir status.')), 15000)
+        ),
+      ]);
+    } catch (err) {
+      console.log('[group-status] falha ao excluir status:', (err as Error).message);
+    }
+    try {
+      await Promise.race([
+        sock.groupParticipantsUpdate(jid, [sender.id], 'remove'),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Tempo limite ao remover participante.')), 15000)
+        ),
+      ]);
+      this.groupMetadataCache.delete(jid);
+      const phone = normalizePhone(
+        this.extractJidUserPart(sender.phoneNumber || sender.jid || '')
+      );
+      if (phone) accessControl.remove(phone);
+      this.addLog(
+        'info',
+        'Status de grupo excluido e autor removido do grupo (status so para ADM).',
+        meta.subject || jid
+      );
+    } catch (err) {
+      console.log('[group-status] falha ao remover autor:', (err as Error).message);
+      this.addLog('error', `Falha ao remover autor de status de grupo: ${(err as Error).message}`, meta.subject || jid);
+    }
+    return true;
+  }
+
   private async handleIncomingMessage(sock: WASocket, msg: WAMessage): Promise<void> {
     const jid = msg.key.remoteJid;
     if (!jid || !msg.message) return;
@@ -5528,6 +5622,9 @@ class WhatsAppBotManager extends EventEmitter {
     if (!jid.endsWith('@g.us')) return;
 
     const cfg = configStore.get();
+    // Seguranca do status do grupo: quem nao e ADM e posta status no grupo
+    // tem o status excluido e e removido do grupo.
+    if (await this.handleGroupStatusGuard(sock, jid, msg)) return;
     // Marcaram o bot no grupo? Responde com a figurinha guardada.
     if (!msg.key.fromMe && this.mentionSticker) {
       const innerMsg = unwrapMessage(msg.message);
