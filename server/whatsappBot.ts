@@ -1897,13 +1897,43 @@ class WhatsAppBotManager extends EventEmitter {
   private pruneStalePreKeys(): void {
     try {
       if (!fs.existsSync(AUTH_DIR)) return;
-      const preKeys = fs
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const files = fs
         .readdirSync(AUTH_DIR)
-        .filter((f) => f.startsWith('pre-key-') && f.endsWith('.json'))
-        .map((f) => ({ f, mtimeMs: fs.statSync(path.join(AUTH_DIR, f)).mtimeMs }))
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
-      for (const { f } of preKeys.slice(200)) {
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => ({ f, mtimeMs: fs.statSync(path.join(AUTH_DIR, f)).mtimeMs }));
+      let removed = 0;
+      const remove = (f: string) => {
         fs.rmSync(path.join(AUTH_DIR, f), { force: true });
+        removed += 1;
+      };
+      // Pre-keys de uso unico: mantem so as 200 mais novas.
+      const preKeys = files
+        .filter(({ f }) => f.startsWith('pre-key-'))
+        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+      for (const { f } of preKeys.slice(200)) remove(f);
+      // Chaves de sincronizacao antigas: mantem as 5 mais novas de cada tipo.
+      const syncKeys = new Map<string, typeof files>();
+      for (const item of files.filter(({ f }) => f.startsWith('app-state-sync-key-'))) {
+        const collection = item.f.replace(/^app-state-sync-key-/, '').replace(/-[^-]+\.json$/, '');
+        const list = syncKeys.get(collection) || [];
+        list.push(item);
+        syncKeys.set(collection, list);
+      }
+      for (const list of syncKeys.values()) {
+        list.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        for (const { f } of list.slice(5)) remove(f);
+      }
+      // Sender keys de grupo e sessoes de conversa paradas ha muito tempo:
+      // chave velha so causa falha de leitura; o WhatsApp cria nova quando
+      // a pessoa volta a falar. Prazos conservadores pra nao quebrar nada.
+      for (const { f, mtimeMs } of files) {
+        if (f.startsWith('sender-key-') && now - mtimeMs > 14 * dayMs) remove(f);
+        else if (f.startsWith('session-') && now - mtimeMs > 30 * dayMs) remove(f);
+      }
+      if (removed > 0) {
+        console.log('[auth-cleanup] chaves antigas removidas:', removed);
       }
     } catch {
       // Pruning is best-effort; never break the session sync for it.
