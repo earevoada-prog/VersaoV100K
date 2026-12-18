@@ -669,6 +669,34 @@ export function PublicHome({
   const activeBarPercent = trackedJob ? getJobProgressPercent(trackedJob) : 0;
   const isMaintenancePaused = Boolean(publicState.maintenanceMode);
   const [tutorialOpen, setTutorialOpen] = useState(false);
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [bgVideoPlaying, setBgVideoPlaying] = useState(false);
+
+  // Fundo animado: no iPhone o autoplay as vezes e bloqueado e o navegador
+  // mostra um botao de play gigante sobre o video parado. Forca o play sem
+  // som e, se mesmo assim nao rodar, esconde o video e fica so a foto de
+  // fundo (poster), sem icone de play. Tenta de novo no primeiro toque.
+  useEffect(() => {
+    const video = bgVideoRef.current;
+    if (!video) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    const tryPlay = () => {
+      video.muted = true;
+      const promise = video.play();
+      if (promise) {
+        promise.then(() => setBgVideoPlaying(true)).catch(() => setBgVideoPlaying(false));
+      }
+    };
+    tryPlay();
+    const onTouch = () => tryPlay();
+    window.addEventListener('pointerdown', onTouch);
+    document.addEventListener('visibilitychange', tryPlay);
+    return () => {
+      window.removeEventListener('pointerdown', onTouch);
+      document.removeEventListener('visibilitychange', tryPlay);
+    };
+  }, [tutorialOpen]);
   const maintenanceNotice =
     publicState.maintenanceMessage ||
     'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
@@ -684,6 +712,7 @@ export function PublicHome({
         className="pointer-events-none fixed inset-0 h-full w-full object-cover"
       />
       <video
+        ref={bgVideoRef}
         src="/assets/fundo.mp4"
         poster="/assets/fundo-poster.jpg"
         autoPlay
@@ -691,8 +720,12 @@ export function PublicHome({
         loop
         playsInline
         preload="auto"
+        disablePictureInPicture
+        controls={false}
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden ${tutorialOpen ? 'hidden' : ''}`}
+        onPlaying={() => setBgVideoPlaying(true)}
+        onPause={() => setBgVideoPlaying(false)}
+        className={`pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden ${tutorialOpen ? 'hidden' : ''} ${bgVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
       />
       <div
         aria-hidden="true"
