@@ -788,7 +788,7 @@ export function PublicHome({
               <div className="space-y-1.5">
                 <h2 className="font-display text-lg font-bold text-white">Entrar com seu número</h2>
                 <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                  Coloque o número do seu WhatsApp. Se ainda não estiver liberado, peça liberação no grupo e aguarde o administrador liberar.
+                  Coloque o número do seu WhatsApp. Se ainda não estiver liberado, entre no grupo e marque um ADM pedindo sua liberação.
                 </p>
               </div>
               <input
@@ -806,7 +806,7 @@ export function PublicHome({
               {accessStatus === 'pending' && (
                 <div className="space-y-3">
                   <p className="text-xs sm:text-sm text-amber-100 bg-amber-950/55 border border-amber-700/70 rounded-xl px-3.5 py-3 leading-relaxed">
-                    Pedido registrado e aguardando liberação. Entre no grupo e peça para o administrador te liberar. Depois volte aqui e aperte Entrar de novo.
+                    Pedido registrado. Entre no grupo e marque um ADM pedindo sua liberação. Depois volte aqui e aperte Entrar de novo.
                   </p>
                   {accessGroupLink && (
                     <a
@@ -1163,8 +1163,8 @@ export function PublicHome({
             {[
               { n: 1, title: 'Digite seu número de WhatsApp', body: <>Com DDD. Exemplo: <b className="text-white">(11) 99999-9999</b>.</> },
               { n: 2, title: 'Toque neste botão', body: <span className="mt-1 inline-block rounded-[10px] border border-dashed border-green-500 bg-green-950 px-3.5 py-2 text-[13px] font-bold text-white">💬 Peça liberação no grupo</span> },
-              { n: 3, title: 'No grupo, chame a administradora', body: <>Marque a <b className="text-white">@𝔅𝔢𝔩𝔩𝔞</b> ou a <b className="text-white">@~Ka</b> e peça sua liberação.<span className="mt-1.5 block text-[13px] text-zinc-400">💡 Pra marcar: digite <b className="text-zinc-200">@</b> e toque no nome dela.</span></> },
-              { n: 4, title: 'Aguarde ela liberar', body: <>É só uma vez. Depois você entra direto.</> },
+              { n: 3, title: 'No grupo, marque um ADM', body: <>Marque <b className="text-white">algum ADM do grupo</b> e peça sua liberação.<span className="mt-1.5 block text-[13px] text-zinc-400">💡 Pra marcar: digite <b className="text-zinc-200">@</b> e toque no nome do ADM.</span></> },
+              { n: 4, title: 'O ADM libera seu acesso', body: <>É só uma vez. Depois você entra direto.</> },
               { n: 5, title: 'Volte aqui e crie sua figurinha 🎬', body: <>A tela já carrega liberada sozinha. Envie um vídeo ou cole o link.</> },
             ].map((step) => (
               <div key={step.n} className="mt-5 flex gap-3">
