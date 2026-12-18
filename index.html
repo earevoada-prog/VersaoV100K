@@ -9,7 +9,7 @@
     <meta property="og:description" content="Envie um vídeo ou cole um link do Instagram, TikTok ou X para criar figurinhas animadas com áudio, acompanhar sua posição na fila em tempo real e receber no canal do WhatsApp." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preload" as="video" href="/assets/fundo.mp4" type="video/mp4" fetchpriority="high" />
+    <link rel="preload" as="image" href="/assets/fundo.webp" type="image/webp" fetchpriority="high" />
     <link rel="preload" as="image" href="/assets/fundo-poster.jpg" fetchpriority="high" />
     <style>body{background:#0b1026 url('/assets/fundo-poster.jpg') center/cover no-repeat fixed}</style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -17,22 +17,9 @@
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body class="bg-[#09090B] text-zinc-100 antialiased">
-    <!-- Fundo animado fora do React: comeca a rodar junto com a pagina,
-         sem esperar o site carregar nem travar ao atualizar a tela. -->
-    <video id="fundo-video" src="/assets/fundo.mp4" poster="/assets/fundo-poster.jpg" autoplay muted loop playsinline preload="auto" disablepictureinpicture aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0"></video>
-    <script>
-      (function () {
-        var v = document.getElementById('fundo-video');
-        if (!v) return;
-        v.muted = true; v.defaultMuted = true;
-        var play = function () { v.muted = true; var p = v.play(); if (p) p.catch(function () {}); };
-        play();
-        var t = setInterval(function () { if (!v.paused) { clearInterval(t); return; } play(); }, 1200);
-        setTimeout(function () { clearInterval(t); }, 30000);
-        window.addEventListener('pointerdown', play);
-        document.addEventListener('visibilitychange', play);
-      })();
-    </script>
+    <!-- Fundo animado em imagem animada: comeca junto com a pagina,
+         sem botao de play e sem esperar o site carregar. -->
+    <img src="/assets/fundo.webp" alt="" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0" />
     <div id="root" style="position:relative;z-index:1"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
