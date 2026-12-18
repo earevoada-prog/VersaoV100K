@@ -116,6 +116,14 @@ export async function fetchPeople(adminToken: string) {
   return apiFetch<{ people: PersonView[] }>('/api/admin/people', {}, adminToken);
 }
 
+export async function approveGroupMembers(adminToken: string) {
+  return apiFetch<{ ok: boolean; approved: string[]; stillPending: string[] }>(
+    '/api/admin/people/approve-group-members',
+    { method: 'POST', body: JSON.stringify({}) },
+    adminToken
+  );
+}
+
 export async function personAction(
   adminToken: string,
   phone: string,

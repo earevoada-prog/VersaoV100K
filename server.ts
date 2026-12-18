@@ -446,6 +446,11 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.type('image/webp').sendFile(file);
   });
 
+  app.post('/api/admin/people/approve-group-members', requireAdmin, async (_req, res) => {
+    const result = await whatsappBot.approvePendingGroupMembers();
+    res.json({ ok: true, ...result });
+  });
+
   app.post('/api/admin/people/:phone/approve', requireAdmin, (req, res) => {
     const phone = normalizePhone(req.params.phone || '');
     if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }

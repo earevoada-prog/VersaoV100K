@@ -4295,6 +4295,34 @@ class WhatsAppBotManager extends EventEmitter {
     this.privateClearTimers.set(jid, timer);
   }
 
+  async approvePendingGroupMembers(): Promise<{ approved: string[]; stillPending: string[] }> {
+    const cfg = configStore.get();
+    const groupJid = cfg.welcomeGroupJid || cfg.targetGroupJid || cfg.groups[0]?.jid;
+    const pending = accessControl.list().filter((person) => person.status === 'pending');
+    if (!groupJid || !this.sock) return { approved: [], stillPending: pending.map((p) => p.phone) };
+    const meta = await this.getCachedGroupMetadata(groupJid, true).catch(() => null);
+    if (!meta) return { approved: [], stillPending: pending.map((p) => p.phone) };
+    const memberPhones = new Set<string>();
+    for (const participant of meta.participants || []) {
+      const raw = participant.phoneNumber || participant.jid || participant.id || '';
+      const digits = this.extractJidUserPart(raw).replace(/\D/g, '');
+      if (digits.length >= 12) memberPhones.add(digits);
+    }
+    const approved: string[] = [];
+    const stillPending: string[] = [];
+    for (const person of pending) {
+      const digits = String(person.phone).replace(/\D/g, '');
+      if (memberPhones.has(digits)) {
+        accessControl.approve(person.phone);
+        approved.push(person.phone);
+      } else {
+        stillPending.push(person.phone);
+      }
+    }
+    console.log('[pending-group] liberados:', approved.length, 'continuam pendentes:', stillPending.length);
+    return { approved, stillPending };
+  }
+
   async syncParticipatingGroups(): Promise<void> {
     if (!this.sock || this.state !== 'connected') return;
     try {

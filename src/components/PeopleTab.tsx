@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Trophy, Undo2, Users } from 'lucide-react';
-import { fetchPeople, openStickerPreview, personAction, type PersonView } from '../api';
+import { approveGroupMembers, fetchPeople, openStickerPreview, personAction, type PersonView } from '../api';
 
 interface PeopleTabProps {
   adminToken: string;
@@ -31,6 +31,8 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
   const [busyPhone, setBusyPhone] = useState<string | null>(null);
   const [openPhone, setOpenPhone] = useState<string | null>(null);
   const [rankingPeriod, setRankingPeriod] = useState<'semana' | 'geral'>('geral');
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [groupResult, setGroupResult] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +61,24 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
       setError(err instanceof Error ? err.message : 'Não foi possível concluir a ação.');
     } finally {
       setBusyPhone(null);
+    }
+  };
+
+  const approveInGroup = async () => {
+    setGroupBusy(true);
+    setGroupResult(null);
+    try {
+      const result = await approveGroupMembers(adminToken);
+      setGroupResult(
+        result.approved.length > 0
+          ? `${result.approved.length} pendente(s) que estão no grupo foram liberados. ${result.stillPending.length} continuam pendentes (não estão no grupo).`
+          : `Nenhum pendente está no grupo. ${result.stillPending.length} continuam pendentes.`
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível conferir o grupo.');
+    } finally {
+      setGroupBusy(false);
     }
   };
 
@@ -93,6 +113,16 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
         <p className="text-[11px] text-zinc-500">
           A lista fica guardada: atualização do bot não apaga liberações nem histórico.
         </p>
+        <button
+          type="button"
+          onClick={() => void approveInGroup()}
+          disabled={groupBusy}
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5"
+        >
+          {groupBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+          Liberar pendentes que estão no grupo
+        </button>
+        {groupResult && <p className="text-xs text-emerald-300">{groupResult}</p>}
       </div>
 
       <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-3">
