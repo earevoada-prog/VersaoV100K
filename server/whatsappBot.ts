@@ -5517,18 +5517,28 @@ class WhatsAppBotManager extends EventEmitter {
       return true;
     }
 
-    console.log('[group-status] status de membro comum detectado, excluindo e removendo autor');
-    try {
-      await Promise.race([
-        // Excluir status de grupo precisa ir marcado como status de grupo,
-        // senao o WhatsApp ignora a exclusao (so removia a pessoa).
-        sock.sendMessage(jid, { delete: msg.key }, { groupStatus: true }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Tempo limite ao excluir status.')), 15000)
-        ),
-      ]);
-    } catch (err) {
-      console.log('[group-status] falha ao excluir status:', (err as Error).message);
+    console.log('[group-status] status de membro comum detectado: apagar o status primeiro, expulsar depois');
+    // Primeiro apaga o status (tentando de novo se o WhatsApp nao confirmar),
+    // so depois expulsa a pessoa do grupo.
+    let statusDeleted = false;
+    for (let attempt = 1; attempt <= 3 && !statusDeleted; attempt += 1) {
+      try {
+        await Promise.race([
+          // Excluir status de grupo precisa ir marcado como status de grupo,
+          // senao o WhatsApp ignora a exclusao (so removia a pessoa).
+          sock.sendMessage(jid, { delete: msg.key }, { groupStatus: true }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Tempo limite ao excluir status.')), 12000)
+          ),
+        ]);
+        statusDeleted = true;
+        console.log('[group-status] status excluido na tentativa', attempt);
+      } catch (err) {
+        console.log('[group-status] falha ao excluir status (tentativa', attempt + '):', (err as Error).message);
+      }
+    }
+    if (!statusDeleted) {
+      this.addLog('error', 'Nao consegui excluir o status de grupo de um membro comum apos 3 tentativas.', meta.subject || jid);
     }
     try {
       await Promise.race([
