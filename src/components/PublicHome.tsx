@@ -689,10 +689,20 @@ export function PublicHome({
       }
     };
     tryPlay();
+    const retryTimer = window.setInterval(() => {
+      if (!video.paused) {
+        window.clearInterval(retryTimer);
+        return;
+      }
+      tryPlay();
+    }, 1500);
+    const stopRetry = window.setTimeout(() => window.clearInterval(retryTimer), 30000);
     const onTouch = () => tryPlay();
     window.addEventListener('pointerdown', onTouch);
     document.addEventListener('visibilitychange', tryPlay);
     return () => {
+      window.clearInterval(retryTimer);
+      window.clearTimeout(stopRetry);
       window.removeEventListener('pointerdown', onTouch);
       document.removeEventListener('visibilitychange', tryPlay);
     };
@@ -725,7 +735,7 @@ export function PublicHome({
         aria-hidden="true"
         onPlaying={() => setBgVideoPlaying(true)}
         onPause={() => setBgVideoPlaying(false)}
-        className={`pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden ${tutorialOpen ? 'hidden' : ''} ${bgVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
+        className={`pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden ${tutorialOpen ? 'hidden' : ''}`}
       />
       <div
         aria-hidden="true"
