@@ -5188,37 +5188,6 @@ class WhatsAppBotManager extends EventEmitter {
     });
   }
 
-  // Success feedback as a reaction on the admin's command message:
-  // lighter to send than a group message with mentions and does not
-  // spam the group. Problems still get an explanatory message.
-  private async reactToCommand(
-    sock: WASocket,
-    jid: string,
-    msg: WAMessage,
-    emoji: string
-  ): Promise<void> {
-    // Direct send, not behind the group send lock: a reaction must not
-    // wait behind sticker deliveries to confirm an admin command.
-    {
-      const startedAt = Date.now();
-      try {
-        await Promise.race([
-          sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('Tempo limite ao reagir no grupo.')), 15000)
-          ),
-        ]);
-        console.log('[reaction] reação enviada em', Date.now() - startedAt, 'ms');
-      } catch (err) {
-        console.log('[reaction] falha após', Date.now() - startedAt, 'ms:', (err as Error).message);
-        this.addLog(
-          'warn',
-          `Não foi possível reagir ao comando no grupo: ${(err as Error).message}`
-        );
-      }
-    }
-  }
-
   private async handleAccessCommand(
     sock: WASocket,
     jid: string,
@@ -5345,9 +5314,9 @@ class WhatsAppBotManager extends EventEmitter {
       const result = accessControl.approve(phone);
       if (result === 'approved') {
         this.addLog('info', `Acesso liberado para ${formatPhone(phone)} via ${matchedPrefix}liberar.`, meta.subject || jid);
-        await this.reactToCommand(sock, jid, msg, '✅');
+        await reply(`✅ Acesso liberado para ${label}.`, mentions);
       } else if (result === 'already') {
-        await this.reactToCommand(sock, jid, msg, '✅');
+        await reply(`✅ ${label} já estava liberado(a).`, mentions);
       } else if (result === 'banned') {
         await reply(
           `⛔ ${label} está banido(a) das figurinhas. Para desfazer, use *${matchedPrefix}desbanir @pessoa*.`,
@@ -5365,15 +5334,14 @@ class WhatsAppBotManager extends EventEmitter {
     if (cmd === 'banir') {
       accessControl.ban(phone);
       this.addLog('warn', `Acesso banido para ${formatPhone(phone)} via ${matchedPrefix}banir.`, meta.subject || jid);
-      // Discreet on purpose: reaction only, no shaming announcement.
-      await this.reactToCommand(sock, jid, msg, '🚫');
+      await reply(`🚫 Acesso às figurinhas bloqueado para ${label}.`, mentions);
       return;
     }
 
     // desbanir
     const result = accessControl.unban(phone);
     if (result === 'pending') {
-      await this.reactToCommand(sock, jid, msg, '✅');
+      await reply(`✅ Banimento removido de ${label}. A pessoa voltou para pendente e precisa ser liberada de novo.`, mentions);
     } else if (result === 'not_banned') {
       await reply(`ℹ️ ${label} não está banido(a).`, mentions);
     } else {
