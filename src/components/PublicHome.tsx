@@ -735,7 +735,7 @@ export function PublicHome({
         aria-hidden="true"
         onPlaying={() => setBgVideoPlaying(true)}
         onPause={() => setBgVideoPlaying(false)}
-        className={`pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden ${tutorialOpen ? 'hidden' : ''}`}
+        className={`pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden ${tutorialOpen ? 'hidden' : ''} ${bgVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
       />
       <div
         aria-hidden="true"
