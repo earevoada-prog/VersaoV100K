@@ -4034,7 +4034,44 @@ class WhatsAppBotManager extends EventEmitter {
         }
       }
 
-      if (ev.action !== 'add' || !groupJid || !groupJid.endsWith('@g.us') || participantEntries.length === 0) {
+      if (!groupJid || !groupJid.endsWith('@g.us') || participantEntries.length === 0) {
+        return;
+      }
+
+      // Quem sai do grupo entra na lista negra automaticamente e perde o
+      // acesso ao site. Se voltar, o bot remove na entrada.
+      if (ev.action === 'remove') {
+        const cfgNow = configStore.get();
+        const isMainGroup =
+          groupJid === cfgNow.welcomeGroupJid ||
+          groupJid === cfgNow.targetGroupJid ||
+          cfgNow.groups.some((g) => g.jid === groupJid);
+        if (!isMainGroup) return;
+        const botIdsNow = this.getBotUserIdentifiers(sock);
+        const ownerPhone = String(process.env.MENTION_STICKER_OWNER || '').replace(/\D/g, '');
+        const current = new Set((cfgNow.blacklistPhones || []).map((n) => String(n).replace(/\D/g, '')));
+        let changed = false;
+        for (const entry of participantEntries) {
+          const phones = entry.aliases
+            .map((a) => this.extractJidUserPart(a).replace(/\D/g, ''))
+            .filter((n) => n.length >= 12);
+          for (const phone of phones) {
+            if (botIdsNow.has(phone) || phone === ownerPhone) continue;
+            if (!current.has(phone)) {
+              current.add(phone);
+              changed = true;
+            }
+            accessControl.remove(phone);
+            console.log('[blacklist] saiu do grupo, entrou na lista negra:', phone);
+          }
+        }
+        if (changed) {
+          configStore.update({ blacklistPhones: [...current] });
+        }
+        return;
+      }
+
+      if (ev.action !== 'add') {
         return;
       }
 
