@@ -5314,9 +5314,7 @@ class WhatsAppBotManager extends EventEmitter {
       const result = accessControl.approve(phone);
       if (result === 'approved') {
         this.addLog('info', `Acesso liberado para ${formatPhone(phone)} via ${matchedPrefix}liberar.`, meta.subject || jid);
-        await reply(`✅ Acesso liberado para ${label}.`, mentions);
       } else if (result === 'already') {
-        await reply(`✅ ${label} já estava liberado(a).`, mentions);
       } else if (result === 'banned') {
         await reply(
           `⛔ ${label} está banido(a) das figurinhas. Para desfazer, use *${matchedPrefix}desbanir @pessoa*.`,
@@ -5334,14 +5332,12 @@ class WhatsAppBotManager extends EventEmitter {
     if (cmd === 'banir') {
       accessControl.ban(phone);
       this.addLog('warn', `Acesso banido para ${formatPhone(phone)} via ${matchedPrefix}banir.`, meta.subject || jid);
-      await reply(`🚫 Acesso às figurinhas bloqueado para ${label}.`, mentions);
       return;
     }
 
     // desbanir
     const result = accessControl.unban(phone);
     if (result === 'pending') {
-      await reply(`✅ Banimento removido de ${label}. A pessoa voltou para pendente e precisa ser liberada de novo.`, mentions);
     } else if (result === 'not_banned') {
       await reply(`ℹ️ ${label} não está banido(a).`, mentions);
     } else {
