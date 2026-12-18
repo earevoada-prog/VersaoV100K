@@ -5166,6 +5166,24 @@ class WhatsAppBotManager extends EventEmitter {
       senderIsAdmin =
         senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
     }
+    if (!senderIsAdmin && !senderKey.fromMe) {
+      // Cache pode estar velho (ADM novo ou LID trocado): confere com
+      // dados frescos do grupo antes de ignorar o comando em silencio.
+      const fresh = await this.getCachedGroupMetadata(jid, true).catch(() => null);
+      if (fresh) {
+        meta = fresh;
+        const senderParticipant = this.findGroupParticipant(meta, [
+          senderKey.participant,
+          senderKey.participantAlt,
+        ]);
+        senderIsAdmin =
+          senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
+      }
+    }
+    console.log(
+      '[access-cmd]', cmd, 'de:', senderKey.participant || senderKey.participantAlt || '(sem autor)',
+      'adm:', senderIsAdmin ? 'sim' : 'nao'
+    );
     if (!senderIsAdmin) {
       // Pretend not to see it: non-admins get no reply at all.
       return;
