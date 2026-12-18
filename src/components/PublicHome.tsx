@@ -715,28 +715,6 @@ export function PublicHome({
     <div className="relative min-h-[100dvh] bg-[#09090B] text-zinc-100 flex flex-col overflow-hidden">
       {/* Animated background: muted loop, poster first, hidden when the
           visitor prefers reduced motion. */}
-      <img
-        src="/assets/fundo-poster.jpg"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 h-full w-full object-cover"
-      />
-      <video
-        ref={bgVideoRef}
-        src="/assets/fundo.mp4"
-        poster="/assets/fundo-poster.jpg"
-        autoPlay
-        muted
-        loop
-        playsInline
-        preload="auto"
-        disablePictureInPicture
-        controls={false}
-        aria-hidden="true"
-        onPlaying={() => setBgVideoPlaying(true)}
-        onPause={() => setBgVideoPlaying(false)}
-        className={`pointer-events-none fixed inset-0 h-full w-full object-cover motion-reduce:hidden ${tutorialOpen ? 'hidden' : ''} ${bgVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
-      />
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 bg-[linear-gradient(180deg,rgba(10,8,25,0.32),rgba(10,8,25,0.45)_55%,rgba(8,8,14,0.82))]"
