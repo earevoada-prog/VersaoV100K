@@ -456,6 +456,11 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json({ ok: true, ...result });
   });
 
+  app.post('/api/admin/people/remove-pending-not-in-group', requireAdmin, async (_req, res) => {
+    const result = await whatsappBot.removePendingNotInGroup();
+    res.json({ ok: true, ...result });
+  });
+
   app.post('/api/admin/people/:phone/approve', requireAdmin, (req, res) => {
     const phone = normalizePhone(req.params.phone || '');
     if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }

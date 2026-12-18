@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Trophy, Undo2, Users } from 'lucide-react';
-import { approveGroupMembers, fetchPeople, openStickerPreview, personAction, type PersonView } from '../api';
+import { approveGroupMembers, fetchPeople, openStickerPreview, personAction, removePendingNotInGroup, type PersonView } from '../api';
 
 interface PeopleTabProps {
   adminToken: string;
@@ -82,6 +82,22 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
     }
   };
 
+  const removeOutsideGroup = async () => {
+    setGroupBusy(true);
+    setGroupResult(null);
+    try {
+      const result = await removePendingNotInGroup(adminToken);
+      setGroupResult(
+        `${result.removed.length} pendente(s) fora do grupo foram apagados. ${result.keptPending.length} continuam pendentes no grupo.`
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível conferir o grupo.');
+    } finally {
+      setGroupBusy(false);
+    }
+  };
+
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const ranking = people
     .map((person) => ({
@@ -121,6 +137,14 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
         >
           {groupBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
           Liberar pendentes que estão no grupo
+        </button>
+        <button
+          type="button"
+          onClick={() => void removeOutsideGroup()}
+          disabled={groupBusy}
+          className="inline-flex items-center gap-2 rounded-xl bg-zinc-700 hover:bg-zinc-600 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5 ml-2"
+        >
+          Apagar pendentes fora do grupo
         </button>
         {groupResult && <p className="text-xs text-emerald-300">{groupResult}</p>}
       </div>

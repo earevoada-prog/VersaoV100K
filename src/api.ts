@@ -512,3 +512,11 @@ export async function clearAdminErrors(token: string) {
     token
   );
 }
+
+export async function removePendingNotInGroup(adminToken: string) {
+  return apiFetch<{ ok: boolean; removed: string[]; keptPending: string[] }>(
+    '/api/admin/people/remove-pending-not-in-group',
+    { method: 'POST', body: JSON.stringify({}) },
+    adminToken
+  );
+}

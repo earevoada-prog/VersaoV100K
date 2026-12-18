@@ -4378,6 +4378,30 @@ class WhatsAppBotManager extends EventEmitter {
     return { approved, stillPending };
   }
 
+  async removePendingNotInGroup(): Promise<{ removed: string[]; keptPending: string[] }> {
+    const cfg = configStore.get();
+    const groupJid = cfg.welcomeGroupJid || cfg.targetGroupJid || cfg.groups[0]?.jid;
+    const pending = accessControl.list().filter((person) => person.status === 'pending');
+    if (!groupJid || !this.sock) return { removed: [], keptPending: pending.map((p) => p.phone) };
+    const meta = await this.getCachedGroupMetadata(groupJid, true).catch(() => null);
+    if (!meta) return { removed: [], keptPending: pending.map((p) => p.phone) };
+    const memberPhones = new Set<string>();
+    for (const participant of meta.participants || []) {
+      const raw = participant.phoneNumber || participant.jid || participant.id || '';
+      const digits = this.extractJidUserPart(raw).replace(/\D/g, '');
+      if (digits.length >= 12) memberPhones.add(digits);
+    }
+    const removed: string[] = [];
+    const keptPending: string[] = [];
+    for (const person of pending) {
+      const digits = String(person.phone).replace(/\D/g, '');
+      if (memberPhones.has(digits)) keptPending.push(person.phone);
+      else { accessControl.remove(person.phone); removed.push(person.phone); }
+    }
+    console.log('[pending-group] apagados fora do grupo:', removed.length, 'pendentes no grupo:', keptPending.length);
+    return { removed, keptPending };
+  }
+
   async syncParticipatingGroups(): Promise<void> {
     if (!this.sock || this.state !== 'connected') return;
     try {
