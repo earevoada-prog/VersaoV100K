@@ -930,6 +930,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
       app.use(vite.middlewares);
     } else {
       const distDir = path.resolve(process.cwd(), 'dist');
+      app.use('/assets', express.static(path.join(distDir, 'assets'), { dotfiles: 'deny', maxAge: '1d', immutable: false }));
       app.use(express.static(distDir, { dotfiles: 'deny', etag: false, lastModified: false }));
       app.get('*', (_req, res) => {
         res.sendFile(path.join(distDir, 'index.html'));
