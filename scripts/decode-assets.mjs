@@ -9,7 +9,7 @@ import path from 'node:path';
 const distAssets = path.resolve(process.cwd(), 'dist', 'assets');
 fs.mkdirSync(distAssets, { recursive: true });
 
-for (const name of ['fundo.mp4', 'fundo-poster.jpg', 'fundo.webp', 'fundo-paris.webp', 'fundo-paris.jpg']) {
+for (const name of ['fundo.mp4', 'fundo-poster.jpg', 'fundo.webp', 'fundo-paris.webp', 'fundo-paris.jpg', 'fundo-paris2.webp']) {
   const b64Path = path.resolve(process.cwd(), 'public', 'assets', `${name}.b64`);
   const data = Buffer.from(fs.readFileSync(b64Path, 'utf-8').replace(/\s/g, ''), 'base64');
   fs.writeFileSync(path.join(distAssets, name), data);
