@@ -131,7 +131,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                 <span className="min-w-0 truncate">
                   <span className="mr-2">{medals[idx] || `${idx + 1}º`}</span>
                   {entry.name ? (
-                    <span className="font-semibold">{entry.name}</span>
+                    <><span className="font-semibold">{entry.name}</span>{' '}<span className="font-mono text-[11px] text-zinc-500">••••{entry.phone.replace(/\D/g, '').slice(-4)}</span></>
                   ) : (
                     <span className="font-mono">{entry.phone}</span>
                   )}
@@ -168,7 +168,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                   className="w-full flex items-center justify-between gap-3 text-left"
                 >
                   <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-white truncate">{person.name?.trim() ? person.name : <span className="font-mono">{person.phone}</span>}</span>
+                    <span className="block text-sm font-semibold text-white truncate">{person.name?.trim() ? <>{person.name} <span className="font-mono text-[11px] font-normal text-zinc-500">••••{person.phone.replace(/\D/g, '').slice(-4)}</span></> : <span className="font-mono">{person.phone}</span>}</span>
                     <span className="block text-[11px] text-zinc-500 mt-0.5">
                       {person.stickersCount} figurinha{person.stickersCount === 1 ? '' : 's'} · última{' '}
                       {formatDate(person.lastUsedAt)} · pediu {formatDate(person.requestedAt)}
