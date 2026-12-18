@@ -5520,7 +5520,9 @@ class WhatsAppBotManager extends EventEmitter {
     console.log('[group-status] status de membro comum detectado, excluindo e removendo autor');
     try {
       await Promise.race([
-        sock.sendMessage(jid, { delete: msg.key }),
+        // Excluir status de grupo precisa ir marcado como status de grupo,
+        // senao o WhatsApp ignora a exclusao (so removia a pessoa).
+        sock.sendMessage(jid, { delete: msg.key }, { groupStatus: true }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('Tempo limite ao excluir status.')), 15000)
         ),
