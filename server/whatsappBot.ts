@@ -3120,7 +3120,7 @@ class WhatsAppBotManager extends EventEmitter {
                 (msg.message as Record<string, unknown> | null)?.groupStatusMessageV2 ||
                 (msg.message as Record<string, unknown> | null)?.groupStatusMessage
             );
-            if (!isStatus && !/^[!/](liberar|banir|desbanir|ban|kick)\b/i.test(text.trim())) continue;
+            if (!isStatus && !/^[!/](liberar|banir|desbanir|reset|ban|kick)\b/i.test(text.trim())) continue;
           }
           const dedupId = msg.key?.id ? `${msg.key.remoteJid}:${msg.key.id}` : '';
           if (dedupId) {
@@ -5373,6 +5373,22 @@ class WhatsAppBotManager extends EventEmitter {
       return;
     }
 
+    if (cmd === 'reset') {
+      const ownerPhone = String(process.env.MENTION_STICKER_OWNER || '').replace(/\D/g, '');
+      const botIds = this.getBotUserIdentifiers(sock);
+      if (phone === ownerPhone || phone === '5516997894643' || botIds.has(phone)) {
+        await reply('⛔ Esse número não pode ser resetado.', mentions);
+        return;
+      }
+      const removed = accessControl.remove(phone);
+      if (removed) {
+        this.addLog('info', `Cadastro resetado para ${formatPhone(phone)} via ${matchedPrefix}reset.`, meta.subject || jid);
+      } else {
+        await reply(`ℹ️ ${label} não tem cadastro no site.`, mentions);
+      }
+      return;
+    }
+
     if (cmd === 'banir') {
       accessControl.ban(phone);
       this.addLog('warn', `Acesso banido para ${formatPhone(phone)} via ${matchedPrefix}banir.`, meta.subject || jid);
@@ -5862,7 +5878,7 @@ class WhatsAppBotManager extends EventEmitter {
 
     // People control: !liberar / !banir / !desbanir @person (group admins only).
     // !banir blocks sticker creation on the site; it does not remove from group.
-    if (cmd === 'liberar' || cmd === 'banir' || cmd === 'desbanir') {
+    if (cmd === 'liberar' || cmd === 'banir' || cmd === 'desbanir' || cmd === 'reset') {
       await this.handleAccessCommand(sock, jid, msg, matchedPrefix, cmd, parts.slice(1).join(' '));
       return;
     }
