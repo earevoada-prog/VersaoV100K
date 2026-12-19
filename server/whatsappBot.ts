@@ -1869,8 +1869,10 @@ class WhatsAppBotManager extends EventEmitter {
         added += 1;
       }
     };
-    fill(sessionKeys, Number.POSITIVE_INFINITY);
+    // Chaves do grupo primeiro: sem elas o bot fica surdo pra parte do
+    // grupo apos reinicio. Conversas so as mais recentes, no espaco que sobrar.
     fill(senderKeys, Number.POSITIVE_INFINITY);
+    fill(sessionKeys, 150);
     fill(preKeys, 50);
     const keptSenderKeys = Object.keys(bundle).filter((f) =>
       f.startsWith('sender-key-')
