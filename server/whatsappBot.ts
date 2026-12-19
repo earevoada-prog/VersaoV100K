@@ -1141,7 +1141,7 @@ class WhatsAppBotManager extends EventEmitter {
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
   private privateClearChain: Promise<unknown> = Promise.resolve();
   private lastPrivateClearAt = 0;
-  private welcomeBatchDelayMs = 10000;
+  private welcomeBatchDelayMs = 15000;
   private pendingWelcomeBatches = new Map<
     string,
     { jids: string[]; timer: NodeJS.Timeout; sock: WASocket; firstQueuedAt: number }
