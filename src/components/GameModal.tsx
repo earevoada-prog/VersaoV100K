@@ -544,8 +544,8 @@ export function GameModal({ onClose }: GameModalProps) {
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 backdrop-blur-sm px-3 py-4" role="dialog" aria-modal="true" aria-label="Jogo Foge, Neitan">
       <div className="w-full max-w-xl rounded-3xl border border-white/15 bg-[#0b0820] p-3.5 text-white shadow-[0_24px_70px_rgba(0,0,0,0.65)] sm:p-4">
         <div className="mb-2 flex items-center justify-between gap-3">
-          <strong className="text-lg">Foge, Neitan!</strong>
-          <span ref={scoreRef} className="text-sm font-bold text-[#d8d2ff]">Pontos: 0 · Recorde: 0</span>
+          <strong className="whitespace-nowrap text-lg">Foge, Neitan!</strong>
+          <span ref={scoreRef} className="whitespace-nowrap text-sm font-bold tabular-nums text-[#d8d2ff]">Pontos: 0 · Recorde: 0</span>
           <button
             type="button"
             onClick={onClose}
@@ -632,7 +632,7 @@ export function GameModal({ onClose }: GameModalProps) {
             </button>
           </div>
         )}
-        <p ref={msgRef} className="mb-0 mt-2 text-sm text-[#d8d2ff]">
+        <p ref={msgRef} className="mb-0 mt-2 h-10 overflow-hidden text-sm leading-5 text-[#d8d2ff]">
           Aperta JOGAR pra começar. Quando perder, o ranking aparece na própria telinha do jogo.
         </p>
       </div>
