@@ -365,6 +365,7 @@ export interface PublicDashboardSnapshot {
   channelBroadcastEnabled: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  gameMaintenanceMode: boolean;
   maxQueueSize: number;
   estimatedWaitSec: number;
   queue: Array<{
@@ -2271,6 +2272,7 @@ class WhatsAppBotManager extends EventEmitter {
       channelBroadcastEnabled: Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled),
       maintenanceMode: Boolean(cfg.maintenanceMode),
       maintenanceMessage: cfg.maintenanceMessage,
+      gameMaintenanceMode: Boolean(cfg.gameMaintenanceMode),
       maxQueueSize: cfg.optimization.maxQueueSize,
       estimatedWaitSec,
       queue: this.requestQueue.map((item, idx) => ({

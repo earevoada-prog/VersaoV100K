@@ -93,6 +93,7 @@ export interface BotConfig {
   stats: BotStats;
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  gameMaintenanceMode: boolean;
   adminPasscodeHash?: string;
   customized?: boolean;
 }
@@ -193,6 +194,7 @@ export const DEFAULT_CONFIG: BotConfig = {
     channelStickersSent: 0,
   },
   maintenanceMode: false,
+  gameMaintenanceMode: false,
   maintenanceMessage: 'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.',
   adminPasscodeHash: DEFAULT_ADMIN_PASSCODE_HASH,
   customized: false,
@@ -516,6 +518,7 @@ export class ConfigStore {
           ? parsed.adminPasscodeHash
           : DEFAULT_ADMIN_PASSCODE_HASH,
       maintenanceMode: Boolean(parsed.maintenanceMode ?? false),
+      gameMaintenanceMode: Boolean(parsed.gameMaintenanceMode ?? false),
       maintenanceMessage:
         typeof parsed.maintenanceMessage === 'string' && parsed.maintenanceMessage.trim()
           ? parsed.maintenanceMessage.trim().slice(0, 240)
@@ -707,6 +710,10 @@ export class ConfigStore {
         typeof patch.maintenanceMessage === 'string' && patch.maintenanceMessage.trim()
           ? patch.maintenanceMessage.trim().slice(0, 240)
           : this.config.maintenanceMessage,
+      gameMaintenanceMode:
+        typeof patch.gameMaintenanceMode === 'boolean'
+          ? patch.gameMaintenanceMode
+          : this.config.gameMaintenanceMode,
       adminPasscodeHash: this.config.adminPasscodeHash || DEFAULT_ADMIN_PASSCODE_HASH,
       customized: true,
     };

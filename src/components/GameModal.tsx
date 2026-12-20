@@ -3,16 +3,24 @@ import { X } from 'lucide-react';
 import { fetchGameRanking, getAccessToken, submitGameScore, type GameRankingEntry } from '../api';
 
 interface GameModalProps {
+  maintenance: boolean;
   onClose: () => void;
 }
 
 type Phase = 'idle' | 'playing' | 'over';
 
-export function GameModal({ onClose }: GameModalProps) {
+export function GameModal({ maintenance, onClose }: GameModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const scoreRef = useRef<HTMLSpanElement | null>(null);
   const msgRef = useRef<HTMLParagraphElement | null>(null);
-  const actionsRef = useRef<{ start: () => void; jump: () => void; duck: (v: boolean) => void } | null>(null);
+  const actionsRef = useRef<{
+    start: () => void;
+    jump: () => void;
+    duck: (v: boolean) => void;
+    setMaintenance: (v: boolean) => void;
+  } | null>(null);
+  const maintenanceRef = useRef(maintenance);
+  maintenanceRef.current = maintenance;
   const [phase, setPhase] = useState<Phase>('idle');
   const [ranking, setRanking] = useState<GameRankingEntry[]>([]);
   const [myLine, setMyLine] = useState('');
@@ -23,6 +31,10 @@ export function GameModal({ onClose }: GameModalProps) {
       .then((data) => setRanking(data.ranking))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    actionsRef.current?.setMaintenance(maintenance);
+  }, [maintenance]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -59,6 +71,8 @@ export function GameModal({ onClose }: GameModalProps) {
     let jumps = 0;
     let duckAmt = 0;
     let groundColor = '#150b38';
+    let pausedByMaintenance = false;
+    let wasRunningBeforePause = false;
     let raf = 0;
     let disposed = false;
 
@@ -539,6 +553,7 @@ export function GameModal({ onClose }: GameModalProps) {
     };
 
     const reset = () => {
+      if (maintenanceRef.current) return;
       y = GROUND; vy = 0; obs = []; holes = []; coins = []; particles = [];
       points = 0; running = true; started = true; frame = 0; speed = 4.4; level = 1;
       nextObs = 100; nextCoin = 170; monsterX = -70; invuln = 0; danger = 0;
@@ -696,7 +711,26 @@ export function GameModal({ onClose }: GameModalProps) {
       start: reset,
       jump,
       duck: (value: boolean) => { ducking = value; },
+      setMaintenance: (value: boolean) => {
+        if (value && !pausedByMaintenance) {
+          pausedByMaintenance = true;
+          wasRunningBeforePause = running;
+          running = false;
+          ducking = false;
+          setMsg('Jogo em atualização. Volta já!');
+          draw();
+        } else if (!value && pausedByMaintenance) {
+          pausedByMaintenance = false;
+          if (wasRunningBeforePause && started) {
+            running = true;
+            setMsg('Atualização pronta! Continua daí.');
+          }
+          wasRunningBeforePause = false;
+          draw();
+        }
+      },
     };
+    if (maintenanceRef.current) actionsRef.current.setMaintenance(true);
     draw();
     raf = requestAnimationFrame(tick);
     return () => {
@@ -760,9 +794,26 @@ export function GameModal({ onClose }: GameModalProps) {
               <div className="mt-1.5 text-center text-xs text-[#9d94c9]">{savedNote}</div>
             </div>
           )}
+          {maintenance && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-2xl bg-[rgba(5,3,15,0.88)] px-6 text-center">
+              <div className="text-4xl">🔧</div>
+              <div className="mt-2 text-2xl font-black">Jogo em atualização</div>
+              <p className="mb-0 mt-1.5 max-w-xs text-sm text-[#d8d2ff]">
+                A gente está subindo uma atualização agora. Volta já pra jogar de novo!
+              </p>
+            </div>
+          )}
         </div>
 
-        {phase !== 'playing' ? (
+        {maintenance ? (
+          <button
+            type="button"
+            disabled
+            className="mt-2.5 w-full cursor-not-allowed select-none rounded-2xl bg-zinc-700 py-4 text-lg font-black tracking-wide text-zinc-300"
+          >
+            🔧 EM ATUALIZAÇÃO
+          </button>
+        ) : phase !== 'playing' ? (
           <button
             type="button"
             onPointerDown={(event) => {

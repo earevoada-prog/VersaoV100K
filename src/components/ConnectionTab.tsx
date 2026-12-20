@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  Gamepad2,
   LogOut,
   PauseCircle,
   Play,
@@ -98,6 +99,8 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
   );
   const [savingMaintenance, setSavingMaintenance] = useState(false);
   const [maintenanceFeedback, setMaintenanceFeedback] = useState<string | null>(null);
+  const [savingGameMaintenance, setSavingGameMaintenance] = useState(false);
+  const [gameMaintenanceFeedback, setGameMaintenanceFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     setQueueLimitInput(config.optimization.maxQueueSize ?? 15);
@@ -294,6 +297,26 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
       setError((err as Error).message);
     } finally {
       setSavingMaintenance(false);
+    }
+  }
+
+  async function handleToggleGameMaintenance(nextOff: boolean) {
+    setError(null);
+    setGameMaintenanceFeedback(null);
+    setSavingGameMaintenance(true);
+    try {
+      const next = await updateBotConfig(adminToken, { gameMaintenanceMode: nextOff });
+      onStateUpdate(next);
+      setGameMaintenanceFeedback(
+        nextOff
+          ? 'Jogo desligado! Quem estiver jogando pausa e vê o aviso de atualização.'
+          : 'Jogo ligado novamente para todo mundo.'
+      );
+      setTimeout(() => setGameMaintenanceFeedback(null), 4000);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSavingGameMaintenance(false);
     }
   }
 
@@ -821,6 +844,72 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
         {maintenanceFeedback && (
           <div className="p-2.5 rounded-lg bg-emerald-950/45 border border-emerald-800/60 text-xs text-emerald-300">
             {maintenanceFeedback}
+          </div>
+        )}
+      </section>
+
+      {/* Game On/Off for Updates */}
+      <section
+        className={`border rounded-xl p-5 space-y-4 ${
+          config.gameMaintenanceMode
+            ? 'bg-amber-950/35 border-amber-700/70'
+            : 'bg-[#121318] border-zinc-800'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 ${
+                config.gameMaintenanceMode
+                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                  : 'bg-[#09090B] border-zinc-800 text-zinc-400'
+              }`}
+            >
+              <Gamepad2 className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-semibold text-white">Jogo Foge, Neitan!</h3>
+                <span
+                  className={`text-xs font-semibold ${
+                    config.gameMaintenanceMode ? 'text-amber-300' : 'text-emerald-400'
+                  }`}
+                >
+                  · {config.gameMaintenanceMode ? 'Desligado para atualização' : 'Ligado para todo mundo'}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
+                Desligue antes de subir uma atualização: quem estiver jogando pausa na hora, vê o aviso de atualização e não consegue jogar de novo até você ligar outra vez.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={savingGameMaintenance}
+            onClick={() => handleToggleGameMaintenance(!config.gameMaintenanceMode)}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              config.gameMaintenanceMode
+                ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                : 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
+            }`}
+          >
+            {config.gameMaintenanceMode ? (
+              <>
+                <Play className="w-3.5 h-3.5" />
+                {savingGameMaintenance ? 'Ligando...' : 'Ligar jogo novamente'}
+              </>
+            ) : (
+              <>
+                <PauseCircle className="w-3.5 h-3.5" />
+                {savingGameMaintenance ? 'Desligando...' : 'Desligar jogo'}
+              </>
+            )}
+          </button>
+        </div>
+        {gameMaintenanceFeedback && (
+          <div className="p-2.5 rounded-lg bg-emerald-950/45 border border-emerald-800/60 text-xs text-emerald-300">
+            {gameMaintenanceFeedback}
           </div>
         )}
       </section>

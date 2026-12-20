@@ -1207,7 +1207,12 @@ export function PublicHome({
           </div>
         </div>
       )}
-      {gameOpen && <GameModal onClose={() => setGameOpen(false)} />}
+      {gameOpen && (
+        <GameModal
+          maintenance={Boolean(publicState.gameMaintenanceMode)}
+          onClose={() => setGameOpen(false)}
+        />
+      )}
     </div>
   );
 }
