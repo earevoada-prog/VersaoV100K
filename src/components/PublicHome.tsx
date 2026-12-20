@@ -258,7 +258,9 @@ export function PublicHome({
         }
       })
       .catch(() => {
-        setAccessToken(null);
+        // Falha de rede nao apaga a chave: ela so sai se o servidor
+        // responder que nao vale mais. Apagar aqui fazia o site achar
+        // que era outro aparelho na proxima abertura.
         setAccessState('locked');
       });
   }, []);
