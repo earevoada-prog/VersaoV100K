@@ -88,31 +88,6 @@ export async function verifyAccessToken() {
   });
 }
 
-export interface GameRankingEntry {
-  name: string;
-  score: number;
-  you: boolean;
-}
-
-export async function fetchGameRanking() {
-  return apiFetch<{ ranking: GameRankingEntry[]; best: number }>('/api/public/game/ranking', {
-    headers: { 'x-access-token': getAccessToken() || '' },
-  });
-}
-
-export async function submitGameScore(score: number) {
-  return apiFetch<{
-    ok: boolean;
-    score: number;
-    best: number;
-    position: number | null;
-    ranking: GameRankingEntry[];
-  }>('/api/public/game/score', {
-    method: 'POST',
-    headers: { 'x-access-token': getAccessToken() || '' },
-    body: JSON.stringify({ score }),
-  });
-}
 
 export interface PersonView {
   phone: string;

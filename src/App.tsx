@@ -21,7 +21,6 @@ const INITIAL_PUBLIC_STATE: PublicDashboardState = {
   channelInviteLink: '',
   channelBroadcastEnabled: true,
   maintenanceMode: false,
-  gameMaintenanceMode: false,
   maintenanceMessage: 'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.',
   maxQueueSize: 15,
   estimatedWaitSec: 8,

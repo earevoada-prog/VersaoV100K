@@ -31,8 +31,6 @@ export interface PersonRecord {
   bannedAt: string | null;
   lastUsedAt: string | null;
   stickersCount: number;
-  gameBestScore?: number;
-  gameBestAt?: string | null;
   // Nome público do WhatsApp (pushName), capturado quando a pessoa fala no grupo.
   name?: string;
   history: PersonHistoryEntry[];
@@ -100,11 +98,6 @@ function mergePeopleBackups(localB64: string, remoteB64: string | null): string 
       phone,
       name: winner.name || loser.name,
       stickersCount: Math.max(winner.stickersCount || 0, loser.stickersCount || 0),
-      gameBestScore: Math.max(winner.gameBestScore || 0, loser.gameBestScore || 0),
-      gameBestAt:
-        (loser.gameBestScore || 0) > (winner.gameBestScore || 0)
-          ? loser.gameBestAt || null
-          : winner.gameBestAt || null,
       history: [...historyByKey.values()]
         .sort((a, b) => a.at.localeCompare(b.at))
         .slice(-MAX_HISTORY),
@@ -404,42 +397,6 @@ class AccessControlStore {
     return ok;
   }
 
-  gameRanking(limit = 5): Array<{ phone: string; name: string; score: number }> {
-    return [...this.people.values()]
-      .filter((rec) => rec.status === 'approved' && (rec.gameBestScore || 0) > 0)
-      .sort(
-        (a, b) =>
-          (b.gameBestScore || 0) - (a.gameBestScore || 0) ||
-          String(a.gameBestAt || '').localeCompare(String(b.gameBestAt || ''))
-      )
-      .slice(0, limit)
-      .map((rec) => ({
-        phone: rec.phone,
-        name: rec.name?.trim() || `••••${rec.phone.slice(-4)}`,
-        score: rec.gameBestScore || 0,
-      }));
-  }
-
-  recordGameScore(
-    rec: PersonRecord,
-    score: number
-  ): { best: number; position: number | null; ranking: ReturnType<AccessControlStore['gameRanking']> } {
-    if (score > (rec.gameBestScore || 0)) {
-      rec.gameBestScore = score;
-      rec.gameBestAt = new Date().toISOString();
-      this.touch(rec);
-      this.save(true);
-    }
-    const ordered = [...this.people.values()]
-      .filter((person) => person.status === 'approved' && (person.gameBestScore || 0) > 0)
-      .sort((a, b) => (b.gameBestScore || 0) - (a.gameBestScore || 0));
-    const index = ordered.findIndex((person) => person.phone === rec.phone);
-    return {
-      best: rec.gameBestScore || 0,
-      position: index >= 0 ? index + 1 : null,
-      ranking: this.gameRanking(5),
-    };
-  }
 
   registerUse(rec: PersonRecord, entry: PersonHistoryEntry): void {
     rec.stickersCount += 1;

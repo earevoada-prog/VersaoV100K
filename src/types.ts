@@ -90,7 +90,6 @@ export interface BotConfig {
   stats: BotStats;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
-  gameMaintenanceMode?: boolean;
   customized?: boolean;
 }
 
@@ -224,7 +223,6 @@ export interface PublicDashboardState {
   channelBroadcastEnabled: boolean;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
-  gameMaintenanceMode?: boolean;
   maxQueueSize: number;
   estimatedWaitSec: number;
   queue: PublicQueueEntry[];

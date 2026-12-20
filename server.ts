@@ -225,42 +225,6 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     });
   });
 
-  app.get('/api/public/game/ranking', (req, res) => {
-    const person = accessControl.verifyToken(req.header('x-access-token'));
-    res.json({
-      ranking: accessControl.gameRanking(5).map((entry) => ({
-        name: entry.name,
-        score: entry.score,
-        you: Boolean(person && person.phone === entry.phone),
-      })),
-      best: person?.gameBestScore || 0,
-    });
-  });
-
-  app.post('/api/public/game/score', (req, res) => {
-    const person = accessControl.verifyToken(req.header('x-access-token'));
-    if (!person) {
-      res.status(401).json({ error: 'Acesso não liberado para salvar a pontuação.' });
-      return;
-    }
-    const score = Number(req.body?.score);
-    if (!Number.isInteger(score) || score < 0 || score > 100000) {
-      res.status(400).json({ error: 'Pontuação inválida.' });
-      return;
-    }
-    const result = accessControl.recordGameScore(person, score);
-    res.json({
-      ok: true,
-      score,
-      best: result.best,
-      position: result.position,
-      ranking: result.ranking.map((entry) => ({
-        name: entry.name,
-        score: entry.score,
-        you: entry.phone === person.phone,
-      })),
-    });
-  });
 
   app.post('/api/public/stickers', (req, res) => {
     const person = accessControl.verifyToken(req.header('x-access-token'));

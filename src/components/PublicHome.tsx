@@ -5,7 +5,6 @@ import {
   Clock,
   Eye,
   FileVideo,
-  Gamepad2,
   Link2,
   Loader2,
   PauseCircle,
@@ -25,7 +24,6 @@ import {
   verifyAccessToken,
 } from '../api';
 import type { PublicDashboardState, PublicWebJobStatus } from '../types';
-import { GameModal } from './GameModal';
 
 interface PublicHomeProps {
   publicState: PublicDashboardState;
@@ -240,7 +238,6 @@ export function PublicHome({
   const [accessGroupLink, setAccessGroupLink] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [accessBusy, setAccessBusy] = useState(false);
-  const [gameOpen, setGameOpen] = useState(false);
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -734,15 +731,6 @@ export function PublicHome({
           <ChannelViewsCounter />
         </div>
 
-        <button
-          type="button"
-          onClick={() => setGameOpen(true)}
-          aria-label="Abrir jogo Foge, Neitan"
-          title="Jogo"
-          className="mr-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[rgba(255,214,10,0.85)] bg-[#170f38]/80 text-white shadow-[0_6px_16px_rgba(0,0,0,0.45)] transition-colors hover:bg-[#2a1650]"
-        >
-          <Gamepad2 className="h-5 w-5" />
-        </button>
 
         <button
           type="button"
@@ -1206,12 +1194,6 @@ export function PublicHome({
             <p className="mt-4 text-center text-sm text-zinc-400">Dúvida? Chama no grupo. 💬</p>
           </div>
         </div>
-      )}
-      {gameOpen && (
-        <GameModal
-          maintenance={Boolean(publicState.gameMaintenanceMode)}
-          onClose={() => setGameOpen(false)}
-        />
       )}
     </div>
   );
