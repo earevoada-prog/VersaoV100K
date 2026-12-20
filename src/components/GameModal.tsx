@@ -71,8 +71,6 @@ export function GameModal({ maintenance, onClose }: GameModalProps) {
     let jumps = 0;
     let duckAmt = 0;
     let groundColor = '#150b38';
-    let pausedByMaintenance = false;
-    let wasRunningBeforePause = false;
     let raf = 0;
     let disposed = false;
 
@@ -712,22 +710,9 @@ export function GameModal({ maintenance, onClose }: GameModalProps) {
       jump,
       duck: (value: boolean) => { ducking = value; },
       setMaintenance: (value: boolean) => {
-        if (value && !pausedByMaintenance) {
-          pausedByMaintenance = true;
-          wasRunningBeforePause = running;
-          running = false;
-          ducking = false;
-          setMsg('Jogo em atualização. Volta já!');
-          draw();
-        } else if (!value && pausedByMaintenance) {
-          pausedByMaintenance = false;
-          if (wasRunningBeforePause && started) {
-            running = true;
-            setMsg('Atualização pronta! Continua daí.');
-          }
-          wasRunningBeforePause = false;
-          draw();
-        }
+        // Não atrapalha quem já está jogando: a partida continua até
+        // morrer. O bloqueio vale para começar uma partida nova.
+        if (value && !running) setMsg('Jogo em atualização. Volta já!');
       },
     };
     if (maintenanceRef.current) actionsRef.current.setMaintenance(true);
@@ -794,7 +779,7 @@ export function GameModal({ maintenance, onClose }: GameModalProps) {
               <div className="mt-1.5 text-center text-xs text-[#9d94c9]">{savedNote}</div>
             </div>
           )}
-          {maintenance && (
+          {maintenance && phase === 'idle' && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-2xl bg-[rgba(5,3,15,0.88)] px-6 text-center">
               <div className="text-4xl">🔧</div>
               <div className="mt-2 text-2xl font-black">Jogo em atualização</div>
@@ -805,7 +790,7 @@ export function GameModal({ maintenance, onClose }: GameModalProps) {
           )}
         </div>
 
-        {maintenance ? (
+        {maintenance && phase !== 'playing' ? (
           <button
             type="button"
             disabled

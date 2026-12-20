@@ -309,7 +309,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
       onStateUpdate(next);
       setGameMaintenanceFeedback(
         nextOff
-          ? 'Jogo desligado! Quem estiver jogando pausa e vê o aviso de atualização.'
+          ? 'Jogo desligado! Quem já está jogando termina a partida; ninguém começa outra.'
           : 'Jogo ligado novamente para todo mundo.'
       );
       setTimeout(() => setGameMaintenanceFeedback(null), 4000);
@@ -879,7 +879,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-                Desligue antes de subir uma atualização: quem estiver jogando pausa na hora, vê o aviso de atualização e não consegue jogar de novo até você ligar outra vez.
+                Desligue antes de subir uma atualização: quem já está jogando continua até morrer, mas ninguém começa partida nova nem joga de novo até você ligar outra vez.
               </p>
             </div>
           </div>
