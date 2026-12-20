@@ -58,6 +58,7 @@ export function GameModal({ onClose }: GameModalProps) {
     let levelMsg = 0;
     let jumps = 0;
     let duckAmt = 0;
+    let groundColor = '#150b38';
     let raf = 0;
     let disposed = false;
 
@@ -208,7 +209,7 @@ export function GameModal({ onClose }: GameModalProps) {
     }
 
     function drawGround() {
-      x.fillStyle = '#150b38';
+      x.fillStyle = groundColor;
       let segs: Array<[number, number]> = [[0, 680]];
       for (const hole of holes) {
         const next: Array<[number, number]> = [];
@@ -259,14 +260,16 @@ export function GameModal({ onClose }: GameModalProps) {
     }
 
     function draw() {
-      const hues = [
-        ['#0d0730', '#2a1650', '#3a1450'],
-        ['#071a30', '#123a5e', '#14503a'],
-        ['#30071d', '#5e1238', '#501414'],
-        ['#1d0730', '#3d165e', '#145050'],
-        ['#300f07', '#5e2a12', '#501414'],
+      const themes = [
+        { name: 'Noite', pal: ['#0d0730', '#2a1650', '#3a1450'], ground: '#150b38' },
+        { name: 'Neve', pal: ['#071a30', '#123a5e', '#2a5e7a'], ground: '#1d3550' },
+        { name: 'Lava', pal: ['#30071d', '#5e1238', '#501414'], ground: '#2a0d12' },
+        { name: 'Floresta', pal: ['#041f14', '#0d3a24', '#14503a'], ground: '#0d2a1a' },
+        { name: 'Chuva', pal: ['#0a1428', '#16324e', '#1d3a50'], ground: '#12263a' },
       ];
-      const pal = hues[(level - 1) % hues.length];
+      const theme = themes[(level - 1) % themes.length];
+      const pal = theme.pal;
+      groundColor = theme.ground;
       const g = x.createLinearGradient(0, 0, 0, 320);
       g.addColorStop(0, pal[0]); g.addColorStop(0.6, pal[1]); g.addColorStop(1, pal[2]);
       x.fillStyle = g; x.fillRect(0, 0, 680, 320);
@@ -285,13 +288,75 @@ export function GameModal({ onClose }: GameModalProps) {
       x.beginPath(); x.arc(600, 50, pulse * 0.55, 0, 7); x.fill();
       x.fillStyle = '#0b0b14';
       x.beginPath(); x.arc(600, 50, 11, 0, 7); x.fill();
+      // Cenário da fase: neve, lava, floresta ou chuva ao fundo.
+      if (theme.name === 'Neve') {
+        x.fillStyle = 'rgba(220,240,255,0.20)';
+        for (let m = 0; m < 5; m++) {
+          const mx = m * 150 - 30;
+          x.beginPath(); x.moveTo(mx, 276); x.lineTo(mx + 75, 150); x.lineTo(mx + 150, 276); x.fill();
+          x.fillStyle = 'rgba(255,255,255,0.75)';
+          x.beginPath(); x.moveTo(mx + 58, 178); x.lineTo(mx + 75, 150); x.lineTo(mx + 92, 178); x.lineTo(mx + 82, 170); x.lineTo(mx + 75, 180); x.lineTo(mx + 67, 170); x.fill();
+          x.fillStyle = 'rgba(220,240,255,0.20)';
+        }
+        x.fillStyle = '#ffffff';
+        for (let i = 0; i < 80; i++) {
+          const sx = ((i * 97 + frame * (0.7 + (i % 5) * 0.22)) % 700) - 10;
+          const sy = (i * 53 + frame * (1.1 + (i % 4) * 0.35)) % 300;
+          x.globalAlpha = 0.45 + (i % 5) * 0.11;
+          x.beginPath(); x.arc(sx, sy, 1.4 + (i % 3), 0, 7); x.fill();
+        }
+        x.globalAlpha = 1;
+      } else if (theme.name === 'Lava') {
+        x.fillStyle = 'rgba(20,5,10,0.55)';
+        x.beginPath(); x.moveTo(430, 276); x.lineTo(540, 130); x.lineTo(650, 276); x.fill();
+        x.fillStyle = 'rgba(255,122,24,0.85)';
+        x.beginPath(); x.moveTo(522, 158); x.lineTo(540, 130); x.lineTo(558, 158); x.lineTo(548, 150); x.lineTo(540, 166); x.lineTo(532, 150); x.fill();
+        for (let i = 0; i < 55; i++) {
+          const ex = ((i * 89 + Math.sin(frame / 18 + i) * 16) % 680 + 680) % 680;
+          const ey = 310 - ((i * 61 + frame * (1 + (i % 4) * 0.4)) % 310);
+          x.globalAlpha = 0.35 + (i % 5) * 0.12;
+          x.fillStyle = i % 3 ? '#ff7a18' : '#ffd60a';
+          x.beginPath(); x.arc(ex, ey, 1.5 + (i % 3), 0, 7); x.fill();
+        }
+        x.globalAlpha = 1;
+      } else if (theme.name === 'Floresta') {
+        x.fillStyle = 'rgba(4,26,16,0.72)';
+        for (let t = 0; t < 8; t++) {
+          const tx = t * 92 + 18;
+          x.fillRect(tx - 4, 218, 8, 58);
+          x.beginPath(); x.moveTo(tx - 34, 230); x.lineTo(tx, 128); x.lineTo(tx + 34, 230); x.fill();
+          x.beginPath(); x.moveTo(tx - 26, 190); x.lineTo(tx, 104); x.lineTo(tx + 26, 190); x.fill();
+        }
+        for (let i = 0; i < 42; i++) {
+          const fx = ((i * 113 + Math.sin(frame / 22 + i * 2) * 22) % 680 + 680) % 680;
+          const fy = 70 + ((i * 47 + Math.cos(frame / 26 + i) * 18) % 180);
+          x.globalAlpha = 0.35 + 0.5 * Math.abs(Math.sin(frame / 16 + i));
+          x.fillStyle = '#d8ff7a'; x.shadowColor = '#d8ff7a'; x.shadowBlur = 8;
+          x.beginPath(); x.arc(fx, fy, 2, 0, 7); x.fill();
+        }
+        x.shadowBlur = 0; x.globalAlpha = 1;
+      } else if (theme.name === 'Chuva') {
+        x.fillStyle = 'rgba(180,210,240,0.16)';
+        for (let cl = 0; cl < 5; cl++) {
+          const cx = ((cl * 170 - frame * 0.35) % 820 + 820) % 820 - 70;
+          x.beginPath(); x.ellipse(cx, 42 + (cl % 2) * 18, 58, 17, 0, 0, 7); x.fill();
+        }
+        x.strokeStyle = 'rgba(160,210,255,0.55)'; x.lineWidth = 1.6; x.lineCap = 'round';
+        x.beginPath();
+        for (let i = 0; i < 85; i++) {
+          const rx = ((i * 83 - frame * 3.2) % 720 + 720) % 720 - 20;
+          const ry = (i * 59 + frame * 9) % 320;
+          x.moveTo(rx, ry); x.lineTo(rx - 5, ry + 15);
+        }
+        x.stroke();
+      }
       x.fillStyle = 'rgba(255,255,255,0.92)';
       x.font = 'bold 15px system-ui';
-      x.fillText(`Fase ${level}`, 16, 28);
+      x.fillText(`Fase ${level} · ${theme.name}`, 16, 28);
       if (levelMsg > 0) {
         x.globalAlpha = Math.min(1, levelMsg / 30);
         x.fillStyle = '#ffd60a'; x.font = 'bold 34px system-ui'; x.textAlign = 'center';
-        x.fillText(`FASE ${level}`, 340, 120);
+        x.fillText(`FASE ${level} · ${theme.name.toUpperCase()}`, 340, 120);
         x.textAlign = 'left'; x.globalAlpha = 1;
       }
       drawGround();
