@@ -266,6 +266,11 @@ export function GameModal({ onClose }: GameModalProps) {
         { name: 'Lava', pal: ['#30071d', '#5e1238', '#501414'], ground: '#2a0d12' },
         { name: 'Floresta', pal: ['#041f14', '#0d3a24', '#14503a'], ground: '#0d2a1a' },
         { name: 'Chuva', pal: ['#0a1428', '#16324e', '#1d3a50'], ground: '#12263a' },
+        { name: 'Deserto', pal: ['#2a1407', '#5e3412', '#7a4a1d'], ground: '#3a2410' },
+        { name: 'Praia', pal: ['#062a3a', '#0d4e5e', '#14707a'], ground: '#17424e' },
+        { name: 'Espaço', pal: ['#02020f', '#0d0d33', '#24124e'], ground: '#10102e' },
+        { name: 'Cidade', pal: ['#0d1026', '#1d2347', '#2a2a50'], ground: '#181c36' },
+        { name: 'Doces', pal: ['#300a2e', '#5e1450', '#7a1d5e'], ground: '#3a1236' },
       ];
       const theme = themes[(level - 1) % themes.length];
       const pal = theme.pal;
@@ -349,6 +354,104 @@ export function GameModal({ onClose }: GameModalProps) {
           x.moveTo(rx, ry); x.lineTo(rx - 5, ry + 15);
         }
         x.stroke();
+      }
+      else if (theme.name === 'Deserto') {
+        x.fillStyle = 'rgba(255,190,60,0.9)';
+        x.beginPath(); x.arc(590, 58, 34, 0, 7); x.fill();
+        x.fillStyle = 'rgba(255,230,160,0.35)';
+        x.beginPath(); x.arc(590, 58, 52, 0, 7); x.fill();
+        x.fillStyle = 'rgba(214,150,70,0.35)';
+        x.beginPath(); x.ellipse(120, 292, 230, 46, 0, Math.PI, 7); x.fill();
+        x.beginPath(); x.ellipse(540, 300, 260, 54, 0, Math.PI, 7); x.fill();
+        x.strokeStyle = 'rgba(20,80,40,0.85)'; x.lineWidth = 11; x.lineCap = 'round';
+        for (let cactus = 0; cactus < 4; cactus++) {
+          const cx = 80 + cactus * 180;
+          x.beginPath();
+          x.moveTo(cx, 276); x.lineTo(cx, 196);
+          x.moveTo(cx, 228); x.lineTo(cx - 22, 228); x.lineTo(cx - 22, 202);
+          x.moveTo(cx, 214); x.lineTo(cx + 22, 214); x.lineTo(cx + 22, 188);
+          x.stroke();
+        }
+      } else if (theme.name === 'Praia') {
+        x.fillStyle = 'rgba(255,214,90,0.92)';
+        x.beginPath(); x.arc(92, 54, 30, 0, 7); x.fill();
+        x.fillStyle = 'rgba(40,170,200,0.34)';
+        x.fillRect(0, 206, 680, 70);
+        x.strokeStyle = 'rgba(220,250,255,0.65)'; x.lineWidth = 3; x.lineCap = 'round';
+        for (let wave = 0; wave < 4; wave++) {
+          x.beginPath();
+          for (let wx = 0; wx <= 680; wx += 20) {
+            const wy = 222 + wave * 15 + Math.sin(wx / 42 + frame / 14 + wave) * 4;
+            if (wx === 0) x.moveTo(wx, wy); else x.lineTo(wx, wy);
+          }
+          x.stroke();
+        }
+        x.strokeStyle = 'rgba(10,70,40,0.9)'; x.lineWidth = 9;
+        for (let palm = 0; palm < 3; palm++) {
+          const px = 150 + palm * 230;
+          x.beginPath(); x.moveTo(px, 276); x.quadraticCurveTo(px + 18, 210, px + 42, 166); x.stroke();
+          x.lineWidth = 7;
+          for (let leaf = -2; leaf <= 2; leaf++) {
+            x.beginPath(); x.moveTo(px + 42, 166);
+            x.quadraticCurveTo(px + 42 + leaf * 34, 132 - Math.abs(leaf) * 4, px + 42 + leaf * 58, 162 + Math.abs(leaf) * 10);
+            x.stroke();
+          }
+          x.lineWidth = 9;
+        }
+      } else if (theme.name === 'Espaço') {
+        const planet = x.createRadialGradient(540, 70, 8, 560, 88, 62);
+        planet.addColorStop(0, '#c9a7ff'); planet.addColorStop(1, '#4e2a8a');
+        x.fillStyle = planet;
+        x.beginPath(); x.arc(560, 88, 46, 0, 7); x.fill();
+        x.strokeStyle = 'rgba(255,214,120,0.85)'; x.lineWidth = 7;
+        x.beginPath(); x.ellipse(560, 96, 82, 20, -0.28, 0, 7); x.stroke();
+        x.fillStyle = 'rgba(140,220,255,0.9)';
+        x.beginPath(); x.arc(130, 66, 22, 0, 7); x.fill();
+        x.fillStyle = 'rgba(255,255,255,0.9)';
+        for (let i = 0; i < 45; i++) {
+          const sx = (i * 101) % 680;
+          const sy = (i * 67) % 240;
+          x.globalAlpha = 0.35 + 0.6 * Math.abs(Math.sin(frame / 13 + i));
+          x.beginPath(); x.arc(sx, sy, 1.6 + (i % 3), 0, 7); x.fill();
+        }
+        x.globalAlpha = 1;
+        x.fillStyle = 'rgba(150,130,120,0.8)';
+        for (let rock = 0; rock < 5; rock++) {
+          const rx = ((rock * 173 - frame * 1.4) % 760 + 760) % 760 - 40;
+          const ry = 54 + rock * 38;
+          x.beginPath(); x.ellipse(rx, ry, 15 + rock * 2, 10 + rock, rock, 0, 7); x.fill();
+        }
+      } else if (theme.name === 'Cidade') {
+        x.fillStyle = 'rgba(240,240,210,0.92)';
+        x.beginPath(); x.arc(612, 48, 24, 0, 7); x.fill();
+        x.fillStyle = 'rgba(13,16,38,0.9)';
+        x.beginPath(); x.arc(624, 42, 21, 0, 7); x.fill();
+        for (let b = 0; b < 9; b++) {
+          const bw = 62 + (b % 3) * 16;
+          const bh = 92 + ((b * 47) % 118);
+          const bx = b * 78 - 8;
+          x.fillStyle = 'rgba(8,10,26,0.88)';
+          x.fillRect(bx, 276 - bh, bw, bh);
+          x.fillStyle = 'rgba(255,214,90,0.9)';
+          for (let wy = 0; wy < Math.floor(bh / 24); wy++) {
+            for (let wx = 0; wx < Math.floor(bw / 20); wx++) {
+              if ((b + wy * 3 + wx * 7) % 4 !== 0) x.fillRect(bx + 8 + wx * 20, 276 - bh + 12 + wy * 24, 8, 10);
+            }
+          }
+        }
+      } else if (theme.name === 'Doces') {
+        const candyColors = ['#ff5ea8', '#ffd60a', '#64d2ff', '#b388ff', '#7dff9a'];
+        for (let i = 0; i < 16; i++) {
+          const cx = ((i * 127 - frame * 0.55) % 760 + 760) % 760 - 40;
+          const cy = 52 + ((i * 71) % 190) + Math.sin(frame / 18 + i) * 7;
+          x.strokeStyle = 'rgba(255,255,255,0.75)'; x.lineWidth = 5; x.lineCap = 'round';
+          x.beginPath(); x.moveTo(cx, cy + 16); x.lineTo(cx, cy + 52); x.stroke();
+          x.fillStyle = candyColors[i % candyColors.length];
+          x.beginPath(); x.arc(cx, cy, 19, 0, 7); x.fill();
+          x.strokeStyle = 'rgba(255,255,255,0.9)'; x.lineWidth = 4;
+          x.beginPath(); x.arc(cx, cy, 11, frame / 24 + i, frame / 24 + i + 4.2); x.stroke();
+          x.beginPath(); x.arc(cx, cy, 5, -frame / 20 + i, -frame / 20 + i + 4.2); x.stroke();
+        }
       }
       x.fillStyle = 'rgba(255,255,255,0.92)';
       x.font = 'bold 15px system-ui';
@@ -521,7 +624,7 @@ export function GameModal({ onClose }: GameModalProps) {
       if (ducking && y < GROUND) vy += 1.4;
       y += vy;
       if (y >= GROUND) { y = GROUND; vy = 0; jumps = 0; }
-      const newLevel = 1 + Math.floor(points / 150);
+      const newLevel = 1 + Math.floor(points / 100);
       if (newLevel > level) {
         level = newLevel;
         levelMsg = 95;
