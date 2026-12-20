@@ -598,9 +598,9 @@ export function GameModal({ maintenance, onClose }: GameModalProps) {
         holes.push({ x: 715, w });
         const after = 715 + w;
         if (points >= 140 && Math.random() < 0.14 + d * 0.42) {
-          holes.push({ x: after + 118 - d * 34, w: 100 + d * 70 + Math.random() * 36 });
+          holes.push({ x: after + 152 - d * 30, w: 100 + d * 70 + Math.random() * 36 });
         } else if (points >= 220 && Math.random() < 0.12 + d * 0.36) {
-          makeObs(after + 86 - d * 24, Math.random() < 0.5 ? 'ground' : 'stack');
+          makeObs(after + 176 - d * 30, Math.random() < 0.5 ? 'ground' : 'stack');
         }
       } else {
         const kindRoll = Math.random();
@@ -610,13 +610,13 @@ export function GameModal({ maintenance, onClose }: GameModalProps) {
         makeObs(715, kind);
         if (points >= 200 && Math.random() < 0.14 + d * 0.44) {
           const kinds = ['ground', 'fly', 'stack'];
-          makeObs(715 + 128 - d * 38, kinds[Math.floor(Math.random() * kinds.length)]);
+          makeObs(715 + 208 - d * 34, kinds[Math.floor(Math.random() * kinds.length)]);
           if (points >= 420 && Math.random() < d * 0.4) {
-            makeObs(715 + 252 - d * 64, kinds[Math.floor(Math.random() * kinds.length)]);
+            makeObs(715 + 416 - d * 68, kinds[Math.floor(Math.random() * kinds.length)]);
           }
         }
       }
-      nextObs = Math.max(44, 116 - d * 66) + Math.random() * (34 - d * 18);
+      nextObs = Math.max(58, 134 - d * 58) + Math.random() * (34 - d * 18);
     };
 
     const step = () => {
