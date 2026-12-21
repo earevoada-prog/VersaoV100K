@@ -120,6 +120,9 @@ export function normalizePhone(raw: string): string | null {
   // pode virar numero brasileiro).
   if (!hasCountryCode && (digits.length === 10 || digits.length === 11)) digits = `55${digits}`;
   if (digits.length < (hasCountryCode ? 8 : 12) || digits.length > 15) return null;
+  // Brasileiro precisa de DDD: +55 so com o numero (11 digitos no total)
+  // criava pendente que nunca casa com a pessoa no grupo.
+  if (digits.startsWith('55') && digits.length !== 12 && digits.length !== 13) return null;
   // Canonicalize Brazilian mobiles to the 9-digit form: WhatsApp mentions
   // often carry the old 8-digit subscriber number (55 + DDD + 8 digits
   // starting 6-9), while people type the 9-digit form on the site. Without
