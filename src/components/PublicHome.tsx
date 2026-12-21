@@ -1164,7 +1164,7 @@ export function PublicHome({
             <p className="mt-1.5 text-sm text-zinc-400">Siga os passos na ordem. 👇</p>
 
             {[
-              { n: 1, title: 'Digite seu número de WhatsApp', body: <>Com DDD. Exemplo: <b className="text-white">(11) 99999-9999</b>.</> },
+              { n: 1, title: 'Digite seu número de WhatsApp', body: <>Com o código do país + DDD. Exemplo Brasil: <b className="text-white">+55 11 99999-9999</b>. Se você é de outro país, coloque o código do seu país antes do número. Sem o código do país, o bot não acha seu número.</> },
               { n: 2, title: 'Toque neste botão', body: <span className="mt-1 inline-block rounded-[10px] border border-dashed border-green-500 bg-green-950 px-3.5 py-2 text-[13px] font-bold text-white">💬 Peça liberação no grupo</span> },
               { n: 3, title: 'No grupo, marque um ADM', body: <>Marque <b className="text-white">algum ADM do grupo</b> e peça sua liberação.<span className="mt-1.5 block text-[13px] text-zinc-400">💡 Pra marcar: digite <b className="text-zinc-200">@</b> e toque no nome do ADM.</span></> },
               { n: 4, title: 'O ADM libera seu acesso', body: <>É só uma vez. Depois você entra direto.</> },
