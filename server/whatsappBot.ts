@@ -5313,9 +5313,14 @@ class WhatsAppBotManager extends EventEmitter {
     // tenta o numero digitado no texto e o autor da mensagem citada, em vez
     // de desistir e pedir pra marcar de novo.
     const candidates: string[] = [...mentionedJids];
+    // Responder a mensagem da pessoa com o comando (sem marcar @) tambem
+    // identifica o alvo: o autor da mensagem citada entra como candidato.
+    const quotedAuthor = ctx?.participant;
+    const quotedAuthorAlt = (ctx as { participantAlt?: string } | null)?.participantAlt;
+    if (quotedAuthor) candidates.push(quotedAuthor);
+    if (quotedAuthorAlt) candidates.push(quotedAuthorAlt);
     const typed = restText.match(/(?:^|[\s@+])(\d{8,15})(?=$|[\s,.;:!?)])/);
     if (typed?.[1]) candidates.push(typed[1]);
-    if (ctx?.participant) candidates.push(ctx.participant);
 
     const resolveFrom = (metadata: typeof meta): boolean => {
       for (const candidate of candidates) {
@@ -5343,12 +5348,13 @@ class WhatsAppBotManager extends EventEmitter {
     }
     console.log(
       '[access-cmd]', cmd, 'mencoes:', mentionedJids.join(',') || '(nenhuma)',
+      'citado:', quotedAuthor || quotedAuthorAlt ? 'sim' : 'nao',
       'resolvido:', phone ? 'sim' : 'nao'
     );
 
     if (!phone) {
       await reply(
-        `Marque a pessoa com *@* (ex: *${matchedPrefix}${cmd} @pessoa*) para eu identificar o número dela.`
+        `Marque a pessoa com *@* (ex: *${matchedPrefix}${cmd} @pessoa*) ou responda a uma mensagem dela com *${matchedPrefix}${cmd}* para eu identificar o número dela.`
       );
       return;
     }
