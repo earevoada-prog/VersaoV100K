@@ -670,7 +670,6 @@ export function PublicHome({
     : null;
   const activeBarPercent = trackedJob ? getJobProgressPercent(trackedJob) : 0;
   const isMaintenancePaused = Boolean(publicState.maintenanceMode);
-  const [tutorialOpen, setTutorialOpen] = useState(false);
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const [bgVideoPlaying, setBgVideoPlaying] = useState(false);
 
@@ -708,7 +707,7 @@ export function PublicHome({
       window.removeEventListener('pointerdown', onTouch);
       document.removeEventListener('visibilitychange', tryPlay);
     };
-  }, [tutorialOpen]);
+  }, []);
   const maintenanceNotice =
     publicState.maintenanceMessage ||
     'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
@@ -746,23 +745,20 @@ export function PublicHome({
       {/* Centered Single-Focus Dark Creator */}
       <main className="relative z-10 flex-1 flex items-start justify-center px-4 pt-[8dvh] pb-6 sm:pt-[6dvh]">
         <div className="w-full max-w-lg space-y-4">
-          <div className="text-center space-y-2.5">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance [text-shadow:0_2px_14px_rgba(0,0,0,0.55)]">
+          <div className="text-center space-y-3">
+            <div>
+              <a
+                href={publicState.channelInviteLink || 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#25D366]/60 bg-[#25D366]/15 px-3 py-1 text-[11.5px] font-bold text-[#7bf0a8] shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#25D366]/25"
+              >
+                📢 Canal de figurinhas <span className="font-black">›</span>
+              </a>
+            </div>
+            <h1 className="font-display text-[clamp(20px,6vw,30px)] font-bold tracking-tight text-white whitespace-nowrap [text-shadow:0_2px_14px_rgba(0,0,0,0.55)]">
               {publicState.siteTitle || 'Crie figurinhas com áudio'}
             </h1>
-            <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed [text-shadow:0_1px_8px_rgba(0,0,0,0.65)]">
-              {publicState.siteDescription ||
-                'Envie um vídeo ou cole um link do TikTok, Instagram ou X para fazer sua figurinha com áudio.'}
-            </p>
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setTutorialOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#121318]/55 backdrop-blur-md px-5 py-2.5 text-sm font-semibold text-white shadow-[0_10px_30px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#121318]/80"
-              >
-                📖 Primeira vez aqui? Veja como usar
-              </button>
-            </div>
             {publicState.groupInviteLink ? (
               <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-200 leading-relaxed">
                 Entre no grupo para pedir sua liberação{' '}
@@ -1149,52 +1145,6 @@ export function PublicHome({
         </p>
       </footer>
 
-      {tutorialOpen && (
-        <div className="fixed inset-0 z-[9999] bg-[#09090B] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Tutorial de como criar figurinha">
-          <div className="mx-auto w-full max-w-lg px-5 py-6 sm:py-10">
-            <button
-              type="button"
-              onClick={() => setTutorialOpen(false)}
-              aria-label="Fechar tutorial"
-              className="float-right inline-flex h-9 w-9 items-center justify-center rounded-full bg-zinc-800 text-white hover:bg-zinc-700"
-            >
-              <X className="h-[18px] w-[18px]" />
-            </button>
-            <h2 className="font-display text-[22px] font-bold text-white">🎉 Como criar sua figurinha</h2>
-            <p className="mt-1.5 text-sm text-zinc-400">Siga os passos na ordem. 👇</p>
-
-            {[
-              { n: 1, title: 'Digite seu número de WhatsApp', body: <>Com o código do país + DDD. Exemplo Brasil: <b className="text-white">+55 11 99999-9999</b>. Se você é de outro país, coloque o código do seu país antes do número. Sem o código do país, o bot não acha seu número.</> },
-              { n: 2, title: 'Toque neste botão', body: <span className="mt-1 inline-block rounded-[10px] border border-dashed border-green-500 bg-green-950 px-3.5 py-2 text-[13px] font-bold text-white">💬 Peça liberação no grupo</span> },
-              { n: 3, title: 'No grupo, marque um ADM', body: <>Marque <b className="text-white">algum ADM do grupo</b> e peça sua liberação.<span className="mt-1.5 block text-[13px] text-zinc-400">💡 Pra marcar: digite <b className="text-zinc-200">@</b> e toque no nome do ADM.</span></> },
-              { n: 4, title: 'O ADM libera seu acesso', body: <>É só uma vez. Depois você entra direto.</> },
-              { n: 5, title: 'Volte aqui e crie sua figurinha 🎬', body: <>A tela já carrega liberada sozinha. Envie um vídeo ou cole o link.</> },
-            ].map((step) => (
-              <div key={step.n} className="mt-5 flex gap-3">
-                <span className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full bg-amber-500 text-[15px] font-extrabold text-zinc-900">{step.n}</span>
-                <div>
-                  <h3 className="text-[15px] font-bold text-white">{step.title}</h3>
-                  <p className="mt-1 text-sm leading-relaxed text-zinc-300">{step.body}</p>
-                </div>
-              </div>
-            ))}
-
-            <div className="mt-6 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm leading-relaxed text-amber-200">
-              🚨 <b>IMPORTANTE</b> 🚨<br />
-              Sua figurinha pronta vai para o <b>canal</b>, não pro seu privado. Entre no canal pra ver e salvar. 👇
-            </div>
-            <a
-              href={publicState.channelInviteLink || 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-3.5 block rounded-[14px] bg-[#25D366] px-4 py-3.5 text-center text-[15px] font-extrabold text-[#052e16]"
-            >
-              📢 Entrar no canal de figurinhas
-            </a>
-            <p className="mt-4 text-center text-sm text-zinc-400">Dúvida? Chama no grupo. 💬</p>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
