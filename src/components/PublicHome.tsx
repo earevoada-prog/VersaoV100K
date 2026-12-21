@@ -879,9 +879,6 @@ export function PublicHome({
             >
               <div className="space-y-1.5">
                 <h2 className="font-display text-lg font-bold text-white">Entrar com seu número</h2>
-                <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-                  Coloque o número do seu WhatsApp. Se ainda não estiver liberado, entre no grupo e marque um ADM pedindo sua liberação.
-                </p>
               </div>
               <input
                 type="tel"
