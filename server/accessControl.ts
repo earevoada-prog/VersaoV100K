@@ -112,11 +112,14 @@ const STORE_PATH = path.join(DATA_DIR, 'people.json');
 const MAX_HISTORY = 50;
 
 export function normalizePhone(raw: string): string | null {
+  const hasCountryCode = /^\s*(\+|00)/.test(String(raw || ''));
   let digits = String(raw || '').replace(/\D/g, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
-  // Brazilian number without country code: DDD + 8/9 digits
-  if (digits.length === 10 || digits.length === 11) digits = `55${digits}`;
-  if (digits.length < 12 || digits.length > 15) return null;
+  // Brazilian number without country code: DDD + 8/9 digits. Com + na
+  // frente o codigo do pais ja veio (ex: +1 dos EUA tem 11 digitos e nao
+  // pode virar numero brasileiro).
+  if (!hasCountryCode && (digits.length === 10 || digits.length === 11)) digits = `55${digits}`;
+  if (digits.length < (hasCountryCode ? 8 : 12) || digits.length > 15) return null;
   // Canonicalize Brazilian mobiles to the 9-digit form: WhatsApp mentions
   // often carry the old 8-digit subscriber number (55 + DDD + 8 digits
   // starting 6-9), while people type the 9-digit form on the site. Without

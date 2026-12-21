@@ -209,6 +209,61 @@ function ChannelViewsCounter() {
   );
 }
 
+
+// Detecta o codigo do pais pelo fuso horario e idioma do aparelho, pra
+// pessoa so digitar o numero dela. Sem permissao e sem texto na tela.
+const DIAL_CODE_BY_TIMEZONE: Array<[string, string]> = [
+  ['America/Sao_Paulo', '55'], ['America/Fortaleza', '55'], ['America/Recife', '55'],
+  ['America/Bahia', '55'], ['America/Belem', '55'], ['America/Manaus', '55'],
+  ['America/Cuiaba', '55'], ['America/Campo_Grande', '55'], ['America/Porto_Velho', '55'],
+  ['America/Boa_Vista', '55'], ['America/Rio_Branco', '55'], ['America/Noronha', '55'],
+  ['America/Araguaina', '55'], ['America/Maceio', '55'], ['America/Santarem', '55'],
+  ['Europe/Lisbon', '351'], ['Atlantic/Madeira', '351'], ['Atlantic/Azores', '351'],
+  ['Africa/Luanda', '244'], ['Africa/Maputo', '258'], ['Africa/Praia', '238'],
+  ['America/Argentina', '54'], ['America/Buenos_Aires', '54'], ['America/Cordoba', '54'],
+  ['America/Mexico_City', '52'], ['America/Bogota', '57'], ['America/Santiago', '56'],
+  ['America/Lima', '51'], ['America/Caracas', '58'], ['America/Montevideo', '598'],
+  ['America/Asuncion', '595'], ['America/La_Paz', '591'], ['America/Guayaquil', '593'],
+  ['America/New_York', '1'], ['America/Chicago', '1'], ['America/Denver', '1'],
+  ['America/Los_Angeles', '1'], ['America/Phoenix', '1'], ['America/Anchorage', '1'],
+  ['America/Toronto', '1'], ['America/Vancouver', '1'], ['Pacific/Honolulu', '1'],
+  ['Europe/Madrid', '34'], ['Europe/Paris', '33'], ['Europe/Berlin', '49'],
+  ['Europe/Rome', '39'], ['Europe/London', '44'], ['Europe/Dublin', '353'],
+  ['Europe/Amsterdam', '31'], ['Europe/Brussels', '32'], ['Europe/Zurich', '41'],
+  ['Europe/Vienna', '43'], ['Europe/Stockholm', '46'], ['Europe/Oslo', '47'],
+  ['Europe/Copenhagen', '45'], ['Europe/Helsinki', '358'], ['Europe/Warsaw', '48'],
+  ['Asia/Tokyo', '81'], ['Asia/Seoul', '82'], ['Asia/Shanghai', '86'],
+  ['Asia/Kolkata', '91'], ['Australia/Sydney', '61'], ['Pacific/Auckland', '64'],
+];
+const DIAL_CODE_BY_REGION: Record<string, string> = {
+  BR: '55', PT: '351', AO: '244', MZ: '258', CV: '238', AR: '54', MX: '52',
+  CO: '57', CL: '56', PE: '51', VE: '58', UY: '598', PY: '595', BO: '591',
+  EC: '593', US: '1', CA: '1', ES: '34', FR: '33', DE: '49', IT: '39',
+  GB: '44', IE: '353', NL: '31', BE: '32', CH: '41', AT: '43', SE: '46',
+  NO: '47', DK: '45', FI: '358', PL: '48', JP: '81', KR: '82', CN: '86',
+  IN: '91', AU: '61', NZ: '64',
+};
+
+function detectDialCode(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    for (const [prefix, code] of DIAL_CODE_BY_TIMEZONE) {
+      if (tz === prefix || tz.startsWith(`${prefix}/`)) return code;
+    }
+  } catch {
+    // segue pro idioma
+  }
+  try {
+    const lang = navigator.language || '';
+    const region = lang.split('-')[1]?.toUpperCase();
+    if (region && DIAL_CODE_BY_REGION[region]) return DIAL_CODE_BY_REGION[region];
+    if (/^pt/i.test(lang)) return '55';
+  } catch {
+    // padrao Brasil
+  }
+  return '55';
+}
+
 export function PublicHome({
   publicState,
   onPublicStateUpdate,
@@ -233,7 +288,8 @@ export function PublicHome({
   });
   const [trackedJob, setTrackedJob] = useState<PublicWebJobStatus | null>(null);
   const [accessState, setAccessState] = useState<'checking' | 'locked' | 'granted'>('checking');
-  const [accessPhone, setAccessPhone] = useState('');
+  const [dialCode] = useState(detectDialCode);
+  const [accessPhone, setAccessPhone] = useState(() => `+${detectDialCode()} `);
   const [accessStatus, setAccessStatus] = useState<'pending' | 'approved' | 'banned' | 'claimed' | null>(null);
   const [accessGroupLink, setAccessGroupLink] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -271,7 +327,14 @@ export function PublicHome({
     setAccessBusy(true);
     setAccessError(null);
     try {
-      const result = await requestAccess(accessPhone.trim());
+      const typed = accessPhone.trim();
+      const digits = typed.replace(/\D/g, '');
+      // Se a pessoa apagou o codigo e digitou so o numero local, completa
+      // com o codigo detectado. Com + na frente, respeita o que ela digitou.
+      const fullPhone = typed.startsWith('+') || digits.length >= 12
+        ? typed
+        : `+${dialCode}${digits}`;
+      const result = await requestAccess(fullPhone);
       setAccessGroupLink(result.groupLink || null);
       // Save this browser's code right away, even while pending: only
       // this browser can be liberated for that number.
@@ -826,7 +889,7 @@ export function PublicHome({
                 autoComplete="tel"
                 value={accessPhone}
                 onChange={(e) => setAccessPhone(e.target.value)}
-                placeholder="+55 11 99999-9999"
+                placeholder={`+${dialCode} seu número`}
                 className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
               />
               {accessError && (
