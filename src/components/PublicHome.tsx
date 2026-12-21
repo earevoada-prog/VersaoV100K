@@ -362,6 +362,31 @@ export function PublicHome({
     return cleaned;
   }
 
+  const SUPPORTED_LINK_DOMAINS = [
+    'instagram.com', 'instagr.am', 'ddinstagram.com', 'kkinstagram.com',
+    'uuinstagram.com', 'vxinstagram.com', 'eeinstagram.com', 'instagramez.com',
+    'tiktok.com', 'vxtiktok.com', 'tiktxk.com', 'tnktok.com', 'tfxktok.com',
+    'x.com', 'twitter.com', 'fxtwitter.com', 'vxtwitter.com', 'fixupx.com',
+    'fixvx.com', 'twittpr.com', 'girlcockx.com', 'cunnyx.com', 'xtwitter.com',
+    't.co',
+  ];
+
+  function isSupportedStickerLink(rawText: string): boolean {
+    const candidate = extractCleanUrl(rawText);
+    try {
+      const parsed = new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
+      const host = parsed.hostname.toLowerCase();
+      return SUPPORTED_LINK_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+    } catch {
+      return false;
+    }
+  }
+
+  function looksLikeLink(rawText: string): boolean {
+    const text = rawText.trim();
+    return /^https?:\/\/\S+$/i.test(text) || /^[a-z0-9-]+(\.[a-z0-9-]+)+\/\S*$/i.test(text);
+  }
+
   function canonicalizeClientUrl(rawUrl: string): string {
     try {
       const parsed = new URL(rawUrl.trim());
@@ -606,6 +631,11 @@ export function PublicHome({
     const trimmedUrl = url.trim();
     if (!trimmedUrl) {
       setSubmitError('Cole um link do TikTok, Instagram ou X.');
+      urlInputRef.current?.focus();
+      return;
+    }
+    if (!isSupportedStickerLink(trimmedUrl)) {
+      setSubmitError('⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram ou X.');
       urlInputRef.current?.focus();
       return;
     }
@@ -957,6 +987,11 @@ export function PublicHome({
                     </button>
                   </div>
                 </div>
+                {url.trim() && looksLikeLink(url) && !isSupportedStickerLink(url) && (
+                  <p className="mt-2.5 px-3 py-2 rounded-lg bg-red-950/60 border border-red-900/70 text-xs text-red-300 leading-relaxed">
+                    ⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram ou X.
+                  </p>
+                )}
                 {pasteNotice && (
                   <p className="mt-2.5 px-3 py-2 rounded-lg bg-amber-950/50 border border-amber-800/70 text-xs text-amber-200 leading-relaxed">
                     {pasteNotice}

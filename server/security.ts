@@ -150,6 +150,12 @@ export function validateSocialMediaUrl(
   }
 
   const platform = classifyPlatformHost(host);
+  if (platform === 'web') {
+    return {
+      valid: false,
+      reason: 'Esse link não é aceito. Só pode link do TikTok, Instagram ou X.',
+    };
+  }
   parsed.protocol = 'https:';
   return { valid: true, url: parsed, platform };
 }
