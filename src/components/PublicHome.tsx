@@ -852,7 +852,7 @@ export function PublicHome({
             <h1 className="font-display text-[clamp(20px,6vw,30px)] font-bold tracking-tight text-white whitespace-nowrap [text-shadow:0_2px_14px_rgba(0,0,0,0.55)]">
               {publicState.siteTitle || 'Crie figurinhas com áudio'}
             </h1>
-            {publicState.groupInviteLink ? (
+            {accessState === 'granted' ? null : publicState.groupInviteLink ? (
               <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-200 leading-relaxed">
                 Entre no grupo para pedir sua liberação{' '}
                 <a
