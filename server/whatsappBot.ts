@@ -3801,6 +3801,46 @@ class WhatsAppBotManager extends EventEmitter {
     return fetchAll('invite', inviteCode);
   }
 
+  // Apaga uma publicacao do canal perto do horario informado (ADM).
+  // Acha a publicacao pelo horario nos registros do canal e apaga pelo server_id.
+  async deleteChannelPostNear(atIso: string): Promise<{ serverId: string; postAt: string }> {
+    if (!this.sock || this.state !== 'connected') throw new Error('Bot desconectado.');
+    const cfg = configStore.get();
+    const jid = cfg.targetChannelJid;
+    if (!jid) throw new Error('Canal nao configurado.');
+    const targetSec = Math.floor(new Date(atIso).getTime() / 1000);
+    if (!Number.isFinite(targetSec)) throw new Error('Horario invalido.');
+
+    const result: any = await Promise.race([
+      this.sock.query({
+        tag: 'iq',
+        attrs: { id: this.sock.generateMessageTag(), type: 'get', xmlns: 'newsletter', to: 's.whatsapp.net' },
+        content: [{ tag: 'messages', attrs: { type: 'jid', count: '100', jid } }],
+      }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Tempo limite ao consultar o canal.')), 20000)),
+    ]);
+    const children = Array.isArray(result?.content) ? result.content : [];
+    const messagesNode = children.find((c: any) => c?.tag === 'messages');
+    const list = (Array.isArray(messagesNode?.content) ? messagesNode.content : []).filter((c: any) => c?.tag === 'message');
+    let best: { serverId: string; t: number; id: string } | null = null;
+    for (const m of list) {
+      const serverId = String(m?.attrs?.server_id || '');
+      const t = Number(m?.attrs?.t || m?.attrs?.timestamp || 0);
+      if (!serverId || !t) continue;
+      if (!best || Math.abs(t - targetSec) < Math.abs(best.t - targetSec)) {
+        best = { serverId, t, id: String(m?.attrs?.id || '') };
+      }
+    }
+    if (!best || Math.abs(best.t - targetSec) > 180) {
+      throw new Error('Nao achei publicacao do canal perto desse horario (tolerancia de 3 minutos). Confira o horario e tente de novo.');
+    }
+    await this.sock.sendMessage(jid, {
+      delete: { remoteJid: jid, id: best.id || undefined, fromMe: true, server_id: best.serverId } as any,
+    } as any);
+    console.log(`[channel] publicacao apagada server_id=${best.serverId} horario=${new Date(best.t * 1000).toISOString()}`);
+    return { serverId: best.serverId, postAt: new Date(best.t * 1000).toISOString() };
+  }
+
   async syncParticipatingChannels(): Promise<ChannelConfig[]> {
     if (!this.sock || this.state !== 'connected') {
       throw new Error('Conecte o WhatsApp primeiro antes de buscar os canais.');

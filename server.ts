@@ -452,6 +452,16 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json({ ok });
   });
 
+  app.post('/api/admin/bot/channel-delete-post', requireAdmin, async (req, res) => {
+    try {
+      const at = String((req.body as any)?.at || '');
+      const result = await whatsappBot.deleteChannelPostNear(at);
+      res.json({ ok: true, ...result });
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Nao foi possivel apagar a publicacao do canal.' });
+    }
+  });
+
   app.post('/api/admin/people/approve-group-members', requireAdmin, async (_req, res) => {
     const result = await whatsappBot.approvePendingGroupMembers();
     res.json({ ok: true, ...result });

@@ -34,6 +34,7 @@ import {
   updateBotConfig,
   verifyTargetChannel,
   sendWelcomeTest,
+  deleteChannelPost,
   verifyWelcomeGroup,
 } from '../api';
 import type { ChannelLookupPreview, DashboardState, GroupLookupPreview } from '../types';
@@ -153,6 +154,8 @@ export function GroupsWelcomeTab({
   const [searchingAccountChannels, setSearchingAccountChannels] = useState(false);
   const [selectingChannelJid, setSelectingChannelJid] = useState<string | null>(null);
   const [channelFilter, setChannelFilter] = useState('');
+  const [deletePostAt, setDeletePostAt] = useState('');
+  const [deletingPost, setDeletingPost] = useState(false);
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -585,6 +588,19 @@ export function GroupsWelcomeTab({
     } catch (err) {
       setErrorMsg((err as Error).message);
     }
+  }
+
+
+  async function handleDeleteChannelPost() {
+    if (!deletePostAt) { setErrorMsg('Informe a data e o horário da figurinha no canal.'); return; }
+    if (!window.confirm('Apagar do canal a figurinha publicada perto desse horário? Isso não tem volta.')) return;
+    setDeletingPost(true); setFeedback(null); setErrorMsg(null);
+    try {
+      const res = await deleteChannelPost(adminToken, new Date(deletePostAt).toISOString());
+      setFeedback(`Figurinha do canal apagada (publicada às ${new Date(res.postAt).toLocaleTimeString('pt-BR')}).`);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally { setDeletingPost(false); }
   }
 
   const filteredGroups = config.groups.filter((g) => {
@@ -1474,6 +1490,32 @@ export function GroupsWelcomeTab({
               </button>
             </div>
           </form>
+        </div>
+      </section>
+
+
+      {/* Apagar figurinha do canal */}
+      <section className="bg-[#121318] border border-zinc-800 rounded-xl p-5">
+        <h3 className="text-base font-semibold text-white">Apagar figurinha do canal</h3>
+        <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
+          Informe a data e o horário em que a figurinha foi publicada no canal. O bot acha a publicação mais perto desse horário (tolerância de 3 minutos) e apaga do canal pra todo mundo.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            type="datetime-local"
+            value={deletePostAt}
+            onChange={(e) => setDeletePostAt(e.target.value)}
+            className="px-3 py-2 text-xs bg-[#09090B] border border-zinc-800 text-zinc-200 rounded-lg"
+          />
+          <button
+            type="button"
+            disabled={deletingPost || !deletePostAt}
+            onClick={handleDeleteChannelPost}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {deletingPost ? 'Apagando...' : 'Apagar do canal'}
+          </button>
         </div>
       </section>
 
