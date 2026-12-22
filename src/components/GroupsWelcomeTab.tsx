@@ -156,6 +156,7 @@ export function GroupsWelcomeTab({
   const [channelFilter, setChannelFilter] = useState('');
   const [deletePostAt, setDeletePostAt] = useState('');
   const [deletingPost, setDeletingPost] = useState(false);
+  const [confirmDeletePost, setConfirmDeletePost] = useState(false);
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -593,7 +594,8 @@ export function GroupsWelcomeTab({
 
   async function handleDeleteChannelPost() {
     if (!deletePostAt) { setErrorMsg('Informe a data e o horário da figurinha no canal.'); return; }
-    if (!window.confirm('Apagar do canal a figurinha publicada perto desse horário? Isso não tem volta.')) return;
+    if (!confirmDeletePost) { setConfirmDeletePost(true); return; }
+    setConfirmDeletePost(false);
     setDeletingPost(true); setFeedback(null); setErrorMsg(null);
     try {
       const res = await deleteChannelPost(adminToken, new Date(deletePostAt).toISOString());
@@ -1504,7 +1506,7 @@ export function GroupsWelcomeTab({
           <input
             type="datetime-local"
             value={deletePostAt}
-            onChange={(e) => setDeletePostAt(e.target.value)}
+            onChange={(e) => { setDeletePostAt(e.target.value); setConfirmDeletePost(false); }}
             className="px-3 py-2 text-xs bg-[#09090B] border border-zinc-800 text-zinc-200 rounded-lg"
           />
           <button
@@ -1514,7 +1516,7 @@ export function GroupsWelcomeTab({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg whitespace-nowrap"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            {deletingPost ? 'Apagando...' : 'Apagar do canal'}
+            {deletingPost ? 'Apagando...' : confirmDeletePost ? 'Confirmar exclusão' : 'Apagar do canal'}
           </button>
         </div>
       </section>
