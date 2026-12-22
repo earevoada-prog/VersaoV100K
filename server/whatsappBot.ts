@@ -1141,10 +1141,10 @@ class WhatsAppBotManager extends EventEmitter {
   private privateClearTimers = new Map<string, NodeJS.Timeout>();
   private privateClearChain: Promise<unknown> = Promise.resolve();
   private lastPrivateClearAt = 0;
-  // Boas-vindas agrupadas: 5s de silencio apos a ULTIMA entrada. Cada
+  // Boas-vindas agrupadas: 7s de silencio apos a ULTIMA entrada. Cada
   // pessoa nova reinicia a contagem, pra dar tempo de aceitar muita gente
   // sem sair duas mensagens. Teto de 60s desde a primeira entrada.
-  private welcomeBatchDelayMs = 5000;
+  private welcomeBatchDelayMs = 7000;
   private welcomeBatchMaxWaitMs = 60000;
   private pendingWelcomeBatches = new Map<
     string,
@@ -4176,7 +4176,7 @@ class WhatsAppBotManager extends EventEmitter {
 
       const firstQueuedAt = existingBatch?.firstQueuedAt || Date.now();
       const waitedMs = Date.now() - firstQueuedAt;
-      // Janela renovavel: cada entrada reinicia os 5s de silencio. O teto
+      // Janela renovavel: cada entrada reinicia os 7s de silencio. O teto
       // desde a primeira entrada evita segurar pra sempre se entrar gente
       // sem parar.
       const delayMs = Math.min(
