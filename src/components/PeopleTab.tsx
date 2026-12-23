@@ -34,6 +34,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
   const [groupBusy, setGroupBusy] = useState(false);
   const [groupResult, setGroupResult] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [openSection, setOpenSection] = useState<PersonView['status'] | null>('pending');
 
   const load = useCallback(async () => {
     try {
@@ -114,108 +115,8 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
     .slice(0, 10);
   const medals = ['🥇', '🥈', '🥉'];
 
-  return (
-    <div className="space-y-4">
-      <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-2">
-        <h2 className="font-display text-base font-bold text-white inline-flex items-center gap-2">
-          <Users className="w-4 h-4 text-blue-400" /> Pessoas e liberação
-        </h2>
-        <p className="text-xs sm:text-sm text-zinc-400">
-          {people.filter((person) => person.status === 'approved').length} liberadas ·{' '}
-          {people.filter((person) => person.status === 'pending').length} pendentes ·{' '}
-          {people.filter((person) => person.status === 'banned').length} banidas
-        </p>
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar nome ou final do número"
-          className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#09090B] border border-zinc-800 rounded-xl text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
-        />
-        <button
-          type="button"
-          onClick={() => void approveInGroup()}
-          disabled={groupBusy}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5"
-        >
-          {groupBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-          Liberar pendentes que estão no grupo
-        </button>
-        <button
-          type="button"
-          onClick={() => void removeOutsideGroup()}
-          disabled={groupBusy}
-          className="inline-flex items-center gap-2 rounded-xl bg-zinc-700 hover:bg-zinc-600 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5 ml-2"
-        >
-          Apagar pendentes fora do grupo
-        </button>
-        {groupResult && <p className="text-xs text-emerald-300">{groupResult}</p>}
-      </div>
-
-      <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-display text-base font-bold text-white inline-flex items-center gap-2">
-            <Trophy className="w-4 h-4 text-amber-400" /> Ranking de figurinhas
-          </h2>
-          <div className="flex gap-1 text-[11px] font-semibold">
-            {(['semana', 'geral'] as const).map((period) => (
-              <button
-                key={period}
-                type="button"
-                onClick={() => setRankingPeriod(period)}
-                className={`px-2.5 py-1 rounded-full border ${
-                  rankingPeriod === period
-                    ? 'bg-emerald-600 text-white border-emerald-500'
-                    : 'bg-zinc-800 text-zinc-300 border-zinc-700'
-                }`}
-              >
-                {period === 'semana' ? 'Semana' : 'Geral'}
-              </button>
-            ))}
-          </div>
-        </div>
-        {ranking.length === 0 ? (
-          <p className="text-xs text-zinc-500">Nenhuma figurinha registrada nesse período ainda.</p>
-        ) : (
-          <ol className="space-y-1.5">
-            {ranking.map((entry, idx) => (
-              <li
-                key={entry.phone}
-                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm ${
-                  idx < 3 ? 'bg-[#1c1d24] text-white' : 'text-zinc-400'
-                }`}
-              >
-                <span className="min-w-0 truncate">
-                  <span className="mr-2">{medals[idx] || `${idx + 1}º`}</span>
-                  {entry.name ? (
-                    <><span className="font-semibold">{entry.name}</span>{' '}<span className="font-mono text-[11px] text-zinc-500">••••{entry.phone.replace(/\D/g, '').slice(-4)}</span></>
-                  ) : (
-                    <span className="font-mono text-zinc-400">••••{entry.phone.replace(/\D/g, '').slice(-4)}</span>
-                  )}
-                </span>
-                <strong className="shrink-0">{entry.count}</strong>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
-
-      {error && (
-        <p className="text-xs text-red-300 bg-red-950/50 border border-red-800/60 rounded-xl px-3.5 py-3">{error}</p>
-      )}
-
-      {loading ? (
-        <div className="flex items-center gap-2 text-zinc-400 text-sm py-8 justify-center">
-          <Loader2 className="w-4 h-4 animate-spin" /> Carregando pessoas...
-        </div>
-      ) : people.length === 0 ? (
-        <p className="text-sm text-zinc-400 text-center py-8">
-          Ninguém pediu liberação ainda. Quando alguém colocar o número no site, aparece aqui como pendente.
-        </p>
-      ) : (
-        <div className="space-y-2.5">
-          {people.filter((person) => { const q = search.trim().toLowerCase(); if (!q) return true; return (person.name || '').toLowerCase().includes(q) || person.phone.replace(/\D/g, '').endsWith(q.replace(/\D/g, '')); }).map((person) => {
-            const status = STATUS_LABEL[person.status];
+  const renderPerson = (person: PersonView) => {
+    const status = STATUS_LABEL[person.status];
             const open = openPhone === person.phone;
             return (
               <div key={person.phone} className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-4 space-y-3">
@@ -324,6 +225,143 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                     <Trash2 className="w-3.5 h-3.5" /> Apagar
                   </button>
                 </div>
+              </div>
+            );
+  };
+
+  const searching = search.trim().length > 0;
+  const matchesSearch = (person: PersonView) => { const q = search.trim().toLowerCase(); if (!q) return true; const digits = q.replace(/\D/g, ''); return (person.name || '').toLowerCase().includes(q) || (digits.length > 0 && person.phone.replace(/\D/g, '').includes(digits)); };
+  const sections: Array<{ status: PersonView['status']; label: string }> = [
+    { status: 'pending', label: '⏳ Pendentes' },
+    { status: 'approved', label: '👥 Membros' },
+    { status: 'banned', label: '🚫 Banidos' },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-2">
+        <h2 className="font-display text-base font-bold text-white inline-flex items-center gap-2">
+          <Users className="w-4 h-4 text-blue-400" /> Pessoas e liberação
+        </h2>
+        <p className="text-xs sm:text-sm text-zinc-400">
+          {people.filter((person) => person.status === 'approved').length} liberadas ·{' '}
+          {people.filter((person) => person.status === 'pending').length} pendentes ·{' '}
+          {people.filter((person) => person.status === 'banned').length} banidas
+        </p>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar nome ou final do número"
+          className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#09090B] border border-zinc-800 rounded-xl text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
+        />
+        <button
+          type="button"
+          onClick={() => void approveInGroup()}
+          disabled={groupBusy}
+          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5"
+        >
+          {groupBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+          Liberar pendentes que estão no grupo
+        </button>
+        <button
+          type="button"
+          onClick={() => void removeOutsideGroup()}
+          disabled={groupBusy}
+          className="inline-flex items-center gap-2 rounded-xl bg-zinc-700 hover:bg-zinc-600 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5 ml-2"
+        >
+          Apagar pendentes fora do grupo
+        </button>
+        {groupResult && <p className="text-xs text-emerald-300">{groupResult}</p>}
+      </div>
+
+      <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-base font-bold text-white inline-flex items-center gap-2">
+            <Trophy className="w-4 h-4 text-amber-400" /> Ranking de figurinhas
+          </h2>
+          <div className="flex gap-1 text-[11px] font-semibold">
+            {(['semana', 'geral'] as const).map((period) => (
+              <button
+                key={period}
+                type="button"
+                onClick={() => setRankingPeriod(period)}
+                className={`px-2.5 py-1 rounded-full border ${
+                  rankingPeriod === period
+                    ? 'bg-emerald-600 text-white border-emerald-500'
+                    : 'bg-zinc-800 text-zinc-300 border-zinc-700'
+                }`}
+              >
+                {period === 'semana' ? 'Semana' : 'Geral'}
+              </button>
+            ))}
+          </div>
+        </div>
+        {ranking.length === 0 ? (
+          <p className="text-xs text-zinc-500">Nenhuma figurinha registrada nesse período ainda.</p>
+        ) : (
+          <ol className="space-y-1.5">
+            {ranking.map((entry, idx) => (
+              <li
+                key={entry.phone}
+                className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-sm ${
+                  idx < 3 ? 'bg-[#1c1d24] text-white' : 'text-zinc-400'
+                }`}
+              >
+                <span className="min-w-0 truncate">
+                  <span className="mr-2">{medals[idx] || `${idx + 1}º`}</span>
+                  {entry.name ? (
+                    <><span className="font-semibold">{entry.name}</span>{' '}<span className="font-mono text-[11px] text-zinc-500">••••{entry.phone.replace(/\D/g, '').slice(-4)}</span></>
+                  ) : (
+                    <span className="font-mono text-zinc-400">••••{entry.phone.replace(/\D/g, '').slice(-4)}</span>
+                  )}
+                </span>
+                <strong className="shrink-0">{entry.count}</strong>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+
+      {error && (
+        <p className="text-xs text-red-300 bg-red-950/50 border border-red-800/60 rounded-xl px-3.5 py-3">{error}</p>
+      )}
+
+      {loading ? (
+        <div className="flex items-center gap-2 text-zinc-400 text-sm py-8 justify-center">
+          <Loader2 className="w-4 h-4 animate-spin" /> Carregando pessoas...
+        </div>
+      ) : people.length === 0 ? (
+        <p className="text-sm text-zinc-400 text-center py-8">
+          Ninguém pediu liberação ainda. Quando alguém colocar o número no site, aparece aqui como pendente.
+        </p>
+      ) : (
+        <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl overflow-hidden divide-y divide-zinc-800">
+          {sections.map((section) => {
+            const inSection = people.filter((person) => person.status === section.status);
+            const visible = inSection.filter(matchesSearch);
+            const open = searching ? visible.length > 0 : openSection === section.status;
+            return (
+              <div key={section.status}>
+                <button
+                  type="button"
+                  onClick={() => setOpenSection(open && !searching ? null : section.status)}
+                  className="w-full flex items-center justify-between px-5 py-4 text-left"
+                >
+                  <span className="text-base font-bold text-white">{section.label}</span>
+                  <span className="text-sm font-semibold text-zinc-400">
+                    {searching ? visible.length : inSection.length} {open ? '▾' : '▸'}
+                  </span>
+                </button>
+                {open && (
+                  <div className="px-4 pb-4 space-y-2.5">
+                    {visible.length === 0 ? (
+                      <p className="text-xs text-zinc-500 px-1 pb-1">Ninguém aqui.</p>
+                    ) : (
+                      visible.map((person) => renderPerson(person))
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
