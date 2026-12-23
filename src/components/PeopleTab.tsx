@@ -230,7 +230,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
   };
 
   const searching = search.trim().length > 0;
-  const matchesSearch = (person: PersonView) => { const q = search.trim().toLowerCase(); if (!q) return true; const digits = q.replace(/\D/g, ''); return (person.name || '').toLowerCase().includes(q) || (digits.length > 0 && person.phone.replace(/\D/g, '').includes(digits)); };
+  const matchesSearch = (person: PersonView) => { const q = search.trim().toLowerCase(); if (!q) return true; const digits = q.replace(/\D/g, ''); return (person.name || '').toLowerCase().includes(q) || (digits.length > 0 && person.phone.replace(/\D/g, '').endsWith(digits)); };
   const sections: Array<{ status: PersonView['status']; label: string }> = [
     { status: 'pending', label: '⏳ Pendentes' },
     { status: 'approved', label: '👥 Membros' },
