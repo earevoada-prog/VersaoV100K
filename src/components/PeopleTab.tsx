@@ -33,6 +33,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
   const [rankingPeriod, setRankingPeriod] = useState<'semana' | 'geral'>('geral');
   const [groupBusy, setGroupBusy] = useState(false);
   const [groupResult, setGroupResult] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -119,16 +120,18 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
         <h2 className="font-display text-base font-bold text-white inline-flex items-center gap-2">
           <Users className="w-4 h-4 text-blue-400" /> Pessoas e liberação
         </h2>
-        <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-          Quem entra no site com o número fica <strong className="text-zinc-200">pendente</strong> até você liberar no
-          grupo com <code className="text-zinc-200">!liberar @pessoa</code>. Figurinha errada?{' '}
-          <code className="text-zinc-200">!banir @pessoa</code> no grupo tira o acesso dela às figurinhas (sem
-          anunciar o nome), e <code className="text-zinc-200">!ban @pessoa</code> remove a pessoa do grupo. Ou use os
-          botões aqui. Toque numa pessoa para ver o histórico dela e as figurinhas que ela criou.
+        <p className="text-xs sm:text-sm text-zinc-400">
+          {people.filter((person) => person.status === 'approved').length} liberadas ·{' '}
+          {people.filter((person) => person.status === 'pending').length} pendentes ·{' '}
+          {people.filter((person) => person.status === 'banned').length} banidas
         </p>
-        <p className="text-[11px] text-zinc-500">
-          A lista fica guardada: atualização do bot não apaga liberações nem histórico.
-        </p>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Buscar nome ou final do número"
+          className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#09090B] border border-zinc-800 rounded-xl text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
+        />
         <button
           type="button"
           onClick={() => void approveInGroup()}
@@ -211,7 +214,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
         </p>
       ) : (
         <div className="space-y-2.5">
-          {people.map((person) => {
+          {people.filter((person) => { const q = search.trim().toLowerCase(); if (!q) return true; return (person.name || '').toLowerCase().includes(q) || person.phone.replace(/\D/g, '').endsWith(q.replace(/\D/g, '')); }).map((person) => {
             const status = STATUS_LABEL[person.status];
             const open = openPhone === person.phone;
             return (

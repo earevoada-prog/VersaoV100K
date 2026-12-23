@@ -38,7 +38,7 @@ export default function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [adminData, setAdminData] = useState<DashboardState | null>(null);
-  const [activeTab, setActiveTab] = useState<AdminTabId>('connection');
+  const [activeTab, setActiveTab] = useState<AdminTabId>('people');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -31,9 +31,11 @@ import { RenderOptTab } from './RenderOptTab';
 export type AdminTabId = 'connection' | 'people' | 'groups' | 'commands' | 'errors' | 'render';
 
 const NAV_ITEMS: Array<{ id: AdminTabId; label: string; icon: typeof QrCode }> = [
-  { id: 'connection', label: 'Conexão e Fila', icon: QrCode },
-  { id: 'people', label: 'Pessoas', icon: Users },
-  { id: 'groups', label: 'Site, Canal e Boas-vindas', icon: Users },
+  { id: 'people', label: '👥 Pessoas', icon: Users },
+  { id: 'groups', label: '📢 Canal', icon: Users },
+  { id: 'connection', label: '🔌 Conexão', icon: QrCode },
+];
+const ADVANCED_ITEMS: Array<{ id: AdminTabId; label: string; icon: typeof QrCode }> = [
   { id: 'commands', label: 'Comandos e Senha', icon: Terminal },
   { id: 'errors', label: 'Erros', icon: AlertTriangle },
   { id: 'render', label: 'Anti-Ban e Render 24/7', icon: Cpu },
@@ -136,7 +138,15 @@ export default function AdminStudio({
     adminData.bot.connectedUser?.name,
   ]);
 
-  const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [channelStats, setChannelStats] = useState<{ views: number; messages: number } | null>(null);
+  useEffect(() => {
+    fetch('/api/public/channel-views')
+      .then((r) => r.json())
+      .then((d) => { if (d?.ok) setChannelStats({ views: Number(d.totalViews) || 0, messages: Number(d.messages) || 0 }); })
+      .catch(() => {});
+  }, []);
+  const currentNav = [...NAV_ITEMS, ...ADVANCED_ITEMS].find((n) => n.id === activeTab) || NAV_ITEMS[0];
   const isConnected = adminData.bot.connectionState === 'connected';
 
   return (
@@ -161,17 +171,28 @@ export default function AdminStudio({
                 onClick={() => onSelectTab(item.id)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-blue-600/15 text-blue-300 border border-blue-500/25'
+                    ? 'bg-red-600/15 text-red-300 border border-red-500/25'
                     : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 border border-transparent'
                 }`}
               >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-blue-400' : 'text-zinc-500'}`} />
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-red-400' : 'text-zinc-500'}`} />
                 <span className="truncate">{item.label}</span>
                 {errorCount > 0 && (
                   <span className="ml-auto font-mono tabular-nums text-[11px] text-amber-300">
                     {errorCount}
                   </span>
                 )}
+              </button>
+            );
+          })}
+          <button type="button" onClick={() => setAdvancedOpen(!advancedOpen)} className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl text-zinc-500 hover:bg-zinc-900 hover:text-zinc-200 border border-transparent whitespace-nowrap">
+            <span>Avançado {advancedOpen ? '▾' : '▸'}</span>
+          </button>
+          {advancedOpen && ADVANCED_ITEMS.map((item) => {
+            const Icon = item.icon; const active = activeTab === item.id;
+            return (
+              <button key={item.id} type="button" onClick={() => onSelectTab(item.id)} className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-xl transition-colors whitespace-nowrap ${active ? 'bg-red-600/15 text-red-300 border border-red-500/25' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100 border border-transparent'}`}>
+                <Icon className="w-4 h-4 shrink-0" /><span className="truncate">{item.label}</span>
               </button>
             );
           })}
@@ -263,16 +284,27 @@ export default function AdminStudio({
                 onClick={() => onSelectTab(item.id)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                   active
-                    ? 'bg-blue-600 text-white'
+                    ? 'bg-red-600 text-white'
                     : 'bg-[#09090B] border border-zinc-800 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 <span>{item.label}</span>
                 {errorCount > 0 && (
-                  <span className={`font-mono tabular-nums text-[11px] ${active ? 'text-blue-100' : 'text-amber-300'}`}>
+                  <span className={`font-mono tabular-nums text-[11px] ${active ? 'text-red-100' : 'text-amber-300'}`}>
                     {errorCount}
                   </span>
                 )}
+              </button>
+            );
+          })}
+          <button type="button" onClick={() => setAdvancedOpen(!advancedOpen)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 bg-[#09090B] border border-zinc-800 text-zinc-500">
+            Avançado {advancedOpen ? '▾' : '▸'}
+          </button>
+          {advancedOpen && ADVANCED_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button key={item.id} type="button" onClick={() => onSelectTab(item.id)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 transition-colors ${active ? 'bg-red-600 text-white' : 'bg-[#09090B] border border-zinc-800 text-zinc-400'}`}>
+                <span>{item.label}</span>
               </button>
             );
           })}
@@ -280,6 +312,20 @@ export default function AdminStudio({
 
         {/* Admin Viewport */}
         <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            <div className="bg-[#121318] border border-zinc-800 rounded-2xl p-3 sm:p-4">
+              <p className="text-[11px] sm:text-xs font-medium text-zinc-400">Figurinhas no canal</p>
+              <p className="mt-1 text-lg sm:text-2xl font-bold text-white font-mono tabular-nums">{channelStats ? channelStats.messages.toLocaleString('pt-BR') : '—'}</p>
+            </div>
+            <div className="bg-[#121318] border border-zinc-800 rounded-2xl p-3 sm:p-4">
+              <p className="text-[11px] sm:text-xs font-medium text-zinc-400">Views do canal</p>
+              <p className="mt-1 text-lg sm:text-2xl font-bold text-white font-mono tabular-nums">{channelStats ? channelStats.views.toLocaleString('pt-BR') : '—'}</p>
+            </div>
+            <div className="bg-[#121318] border border-zinc-800 rounded-2xl p-3 sm:p-4">
+              <p className="text-[11px] sm:text-xs font-medium text-zinc-400">{isConnected ? '● Bot conectado' : '○ Bot desconectado'}</p>
+              <p className="mt-1 text-lg sm:text-2xl font-bold text-white font-mono tabular-nums">{adminData.bot.queue.length === 0 ? 'Fila vazia' : `${adminData.bot.queue.length} na fila`}</p>
+            </div>
+          </div>
           {adminData.config.maintenanceMode && (
             <div className="p-4 rounded-xl bg-amber-950/50 border border-amber-700/80 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
@@ -325,8 +371,8 @@ export default function AdminStudio({
                   </p>
                   <p className="mt-0.5 text-amber-300/90">
                     {!isConnected
-                      ? 'Conecte o WhatsApp na aba Conexão e Fila para receber e enviar figurinhas.'
-                      : 'Vincule um canal pelo link na aba Site, Canal e Boas-vindas.'}
+                      ? 'Conecte o WhatsApp na aba Conexão para receber e enviar figurinhas.'
+                      : 'Vincule um canal pelo link na aba Canal.'}
                   </p>
                 </div>
               </div>

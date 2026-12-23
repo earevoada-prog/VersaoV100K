@@ -632,6 +632,32 @@ export function GroupsWelcomeTab({
         </div>
       )}
 
+      {/* Apagar figurinha do canal */}
+      <section className="bg-[#121318] border border-zinc-800 rounded-xl p-5">
+        <h3 className="text-base font-semibold text-white">Apagar figurinha do canal</h3>
+        <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
+          Informe a data e o horário em que a figurinha foi publicada no canal. O bot acha a publicação mais perto desse horário (tolerância de 3 minutos) e apaga do canal pra todo mundo.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            type="datetime-local"
+            value={deletePostAt}
+            onChange={(e) => { setDeletePostAt(e.target.value); setConfirmDeletePost(false); }}
+            className="px-3 py-2 text-xs bg-[#09090B] border border-zinc-800 text-zinc-200 rounded-lg"
+          />
+          <button
+            type="button"
+            disabled={deletingPost || !deletePostAt}
+            onClick={handleDeleteChannelPost}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {deletingPost ? 'Apagando...' : confirmDeletePost ? 'Confirmar exclusão' : 'Apagar do canal'}
+          </button>
+        </div>
+      </section>
+
+
       {/* Group Welcome Function (Batch Multi-Join + Editable Links & Message) */}
       <section className="bg-[#121318] border border-zinc-800 rounded-xl overflow-hidden">
         <div className="p-6 border-b border-zinc-800 flex flex-wrap items-start justify-between gap-4">
@@ -1495,31 +1521,6 @@ export function GroupsWelcomeTab({
         </div>
       </section>
 
-
-      {/* Apagar figurinha do canal */}
-      <section className="bg-[#121318] border border-zinc-800 rounded-xl p-5">
-        <h3 className="text-base font-semibold text-white">Apagar figurinha do canal</h3>
-        <p className="text-xs text-zinc-400 mt-1 max-w-2xl">
-          Informe a data e o horário em que a figurinha foi publicada no canal. O bot acha a publicação mais perto desse horário (tolerância de 3 minutos) e apaga do canal pra todo mundo.
-        </p>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <input
-            type="datetime-local"
-            value={deletePostAt}
-            onChange={(e) => { setDeletePostAt(e.target.value); setConfirmDeletePost(false); }}
-            className="px-3 py-2 text-xs bg-[#09090B] border border-zinc-800 text-zinc-200 rounded-lg"
-          />
-          <button
-            type="button"
-            disabled={deletingPost || !deletePostAt}
-            onClick={handleDeleteChannelPost}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg whitespace-nowrap"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            {deletingPost ? 'Apagando...' : confirmDeletePost ? 'Confirmar exclusão' : 'Apagar do canal'}
-          </button>
-        </div>
-      </section>
 
       {/* Optional Private DM Auto-Clear Toggle */}
       <section className="bg-[#121318] border border-zinc-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">

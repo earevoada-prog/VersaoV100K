@@ -353,7 +353,7 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className={`text-base font-semibold ${quality.textTone}`}>
-                  Saúde da Conexão: {quality.title}
+                  {isConnected ? "WhatsApp conectado" : quality.title}
                 </h2>
                 <span className="text-xs text-zinc-400">· {quality.detail}</span>
               </div>
@@ -386,44 +386,6 @@ export function ConnectionTab({ adminToken, data, onStateUpdate }: ConnectionTab
           </button>
         </div>
       </section>
-
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[#121318] border border-zinc-800 rounded-xl p-4">
-          <p className="text-xs font-medium text-zinc-400">Figurinhas geradas</p>
-          <p className="mt-1 text-2xl font-bold text-white font-mono tabular-nums">
-            {config.stats.totalStickers}
-          </p>
-          <p className="mt-1 text-xs text-zinc-400 font-mono tabular-nums">
-            {config.stats.totalAudioStickers} com áudio
-          </p>
-        </div>
-        <div className="bg-[#121318] border border-zinc-800 rounded-xl p-4">
-          <p className="text-xs font-medium text-zinc-400">Velocidade média</p>
-          <p className="mt-1 text-2xl font-bold text-white font-mono tabular-nums">
-            {config.stats.avgProcessMs > 0 ? `${config.stats.avgProcessMs} ms` : '—'}
-          </p>
-          <p className="mt-1 text-xs text-zinc-400">Site + canal em tempo real</p>
-        </div>
-        <div className="bg-[#121318] border border-zinc-800 rounded-xl p-4">
-          <p className="text-xs font-medium text-zinc-400">Na fila agora</p>
-          <p className="mt-1 text-2xl font-bold text-white font-mono tabular-nums">
-            {bot.queue.length}
-          </p>
-          <p className="mt-1 text-xs text-zinc-400 truncate">
-            {config.targetChannelName || config.targetGroupName || `Máx. ${bot.maxQueueSize} pedidos`}
-          </p>
-        </div>
-        <div className="bg-[#121318] border border-zinc-800 rounded-xl p-4">
-          <p className="text-xs font-medium text-zinc-400">Memória Render</p>
-          <p className="mt-1 text-2xl font-bold text-white font-mono tabular-nums">
-            {metrics.rssMb} MB
-          </p>
-          <p className="mt-1 text-xs text-zinc-400 font-mono tabular-nums">
-            Limite Free Tier: 512 MB
-          </p>
-        </div>
-      </div>
 
       {/* Main Connection Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
