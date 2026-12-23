@@ -462,6 +462,11 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     }
   });
 
+  app.post('/api/admin/people/check-pending-group', requireAdmin, async (_req, res) => {
+    const pending = await whatsappBot.checkPendingGroupMembers();
+    res.json({ ok: true, pending });
+  });
+
   app.post('/api/admin/people/approve-group-members', requireAdmin, async (_req, res) => {
     const result = await whatsappBot.approvePendingGroupMembers();
     res.json({ ok: true, ...result });

@@ -2347,6 +2347,11 @@ class WhatsAppBotManager extends EventEmitter {
       }
     }, 120000);
     this.healthInterval.unref();
+    // Conferencia silenciosa de pendentes no grupo (somente leitura, nao libera ninguem)
+    const pendingTimer = setTimeout(() => { this.checkPendingGroupMembers().catch(() => {}); }, 20000);
+    pendingTimer.unref();
+    const pendingInterval = setInterval(() => { this.checkPendingGroupMembers().catch(() => {}); }, 30 * 60 * 1000);
+    pendingInterval.unref();
   }
 
   private stopHealthMonitor(): void {
@@ -4400,6 +4405,32 @@ class WhatsAppBotManager extends EventEmitter {
     await this.sock.sendMessage(groupJid, { text: cleanText }, { useCachedGroupMetadata: true });
     console.log('[welcome] teste enviado ao grupo');
     return true;
+  }
+
+  // Conferencia somente leitura: quais pendentes estao no grupo (nao libera ninguem).
+  async checkPendingGroupMembers(): Promise<Array<{ phone: string; name: string; inGroup: boolean; requestedAt: string }>> {
+    const cfg = configStore.get();
+    const groupJid = cfg.welcomeGroupJid || cfg.targetGroupJid || cfg.groups[0]?.jid;
+    const pending = accessControl.list().filter((person) => person.status === 'pending');
+    const memberPhones = new Set<string>();
+    if (groupJid && this.sock) {
+      const meta = await this.getCachedGroupMetadata(groupJid, true).catch(() => null);
+      for (const participant of meta?.participants || []) {
+        const raw = participant.phoneNumber || participant.jid || participant.id || '';
+        const digits = this.extractJidUserPart(raw).replace(/\D/g, '');
+        if (digits.length >= 12) memberPhones.add(digits);
+      }
+    }
+    const result = pending.map((person) => ({
+      phone: person.phone,
+      name: person.name || '',
+      inGroup: memberPhones.has(String(person.phone).replace(/\D/g, '')),
+      requestedAt: person.requestedAt,
+    }));
+    const inG = result.filter((r) => r.inGroup).map((r) => `${r.name || 'sem-nome'}:${String(r.phone).slice(-4)}`);
+    const outG = result.filter((r) => !r.inGroup).map((r) => `${r.name || 'sem-nome'}:${String(r.phone).slice(-4)}`);
+    console.log(`[pending-check] pendentes=${result.length} no-grupo=[${inG.join(',')}] fora=[${outG.join(',')}]`);
+    return result;
   }
 
   async approvePendingGroupMembers(): Promise<{ approved: string[]; stillPending: string[] }> {
