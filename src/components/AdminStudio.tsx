@@ -139,13 +139,6 @@ export default function AdminStudio({
   ]);
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [channelStats, setChannelStats] = useState<{ views: number; messages: number } | null>(null);
-  useEffect(() => {
-    fetch('/api/public/channel-views')
-      .then((r) => r.json())
-      .then((d) => { if (d?.ok) setChannelStats({ views: Number(d.totalViews) || 0, messages: Number(d.messages) || 0 }); })
-      .catch(() => {});
-  }, []);
   const currentNav = [...NAV_ITEMS, ...ADVANCED_ITEMS].find((n) => n.id === activeTab) || NAV_ITEMS[0];
   const isConnected = adminData.bot.connectionState === 'connected';
 
@@ -248,7 +241,12 @@ export default function AdminStudio({
               Voltar ao site
             </button>
             <span className="hidden sm:inline text-zinc-700" aria-hidden="true">/</span>
-            <h1 className="font-semibold text-white truncate">{currentNav.label}</h1>
+            <div className="min-w-0">
+              <h1 className="font-semibold text-white truncate">{currentNav.label}</h1>
+              <p className={`text-[11px] truncate ${isConnected ? 'text-emerald-400' : 'text-red-400'}`}>
+                {isConnected ? '● Bot conectado' : '○ Bot desconectado'} · {adminData.bot.queue.length === 0 ? 'fila vazia' : `${adminData.bot.queue.length} na fila`}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -312,20 +310,6 @@ export default function AdminStudio({
 
         {/* Admin Viewport */}
         <main className="flex-1 p-4 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
-            <div className="bg-[#121318] border border-zinc-800 rounded-2xl p-3 sm:p-4">
-              <p className="text-[11px] sm:text-xs font-medium text-zinc-400">Figurinhas no canal</p>
-              <p className="mt-1 text-lg sm:text-2xl font-bold text-white font-mono tabular-nums">{channelStats ? channelStats.messages.toLocaleString('pt-BR') : '—'}</p>
-            </div>
-            <div className="bg-[#121318] border border-zinc-800 rounded-2xl p-3 sm:p-4">
-              <p className="text-[11px] sm:text-xs font-medium text-zinc-400">Views do canal</p>
-              <p className="mt-1 text-lg sm:text-2xl font-bold text-white font-mono tabular-nums">{channelStats ? channelStats.views.toLocaleString('pt-BR') : '—'}</p>
-            </div>
-            <div className="bg-[#121318] border border-zinc-800 rounded-2xl p-3 sm:p-4">
-              <p className="text-[11px] sm:text-xs font-medium text-zinc-400">{isConnected ? '● Bot conectado' : '○ Bot desconectado'}</p>
-              <p className="mt-1 text-lg sm:text-2xl font-bold text-white font-mono tabular-nums">{adminData.bot.queue.length === 0 ? 'Fila vazia' : `${adminData.bot.queue.length} na fila`}</p>
-            </div>
-          </div>
           {adminData.config.maintenanceMode && (
             <div className="p-4 rounded-xl bg-amber-950/50 border border-amber-700/80 text-xs text-amber-100 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
