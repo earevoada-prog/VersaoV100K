@@ -941,14 +941,14 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
             : clampedDuration <= 6.0
               ? [
                   {
-                    fps: 8,
-                    quality: 66,
+                    fps: 10,
+                    quality: 60,
                     duration: clampedDuration,
                     compressionLevel: 4,
                     innerSize: 512,
                   },
-                  { fps: 7, quality: 44, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
-                  { fps: 7, quality: 38, duration: clampedDuration, compressionLevel: 2, innerSize: 448 },
+                  { fps: 9, quality: 40, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
+                  { fps: 8, quality: 34, duration: clampedDuration, compressionLevel: 2, innerSize: 448 },
                   {
                     fps: 6,
                     quality: 32,
@@ -967,16 +967,16 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
               : clampedDuration <= 8.0
                 ? [
                     {
-                      fps: 7,
-                      quality: 58,
+                      fps: 9,
+                      quality: 50,
                       duration: clampedDuration,
                       compressionLevel: 4,
                       innerSize: 512,
                     },
-                    { fps: 6, quality: 40, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
+                    { fps: 8, quality: 36, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
                     {
-                      fps: 6,
-                      quality: 35,
+                      fps: 8,
+                      quality: 30,
                       duration: Math.min(clampedDuration, 7.5),
                       compressionLevel: 2,
                       innerSize: 448,
@@ -998,22 +998,22 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
                   ]
                 : [
                     {
-                      fps: 7,
-                      quality: 55,
+                      fps: 9,
+                      quality: 46,
                       duration: clampedDuration,
                       compressionLevel: 4,
                       innerSize: 512,
                     },
                     {
-                      fps: 6,
-                      quality: 36,
+                      fps: 8,
+                      quality: 32,
                       duration: Math.min(clampedDuration, 9.5),
                       compressionLevel: 2,
                       innerSize: 480,
                     },
                     {
-                      fps: 6,
-                      quality: 32,
+                      fps: 7,
+                      quality: 28,
                       duration: Math.min(clampedDuration, 8.5),
                       compressionLevel: 2,
                       innerSize: 432,
