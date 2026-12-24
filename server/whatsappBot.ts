@@ -5348,16 +5348,27 @@ class WhatsAppBotManager extends EventEmitter {
     const quotedMessage = ctx?.quotedMessage;
     if (quotedMessage && ctx?.stanzaId) {
       // Cita a mensagem da pessoa que perguntou, nao a de quem comandou.
+      // Resolve o autor para o identificador que o grupo usa (telefone/LID),
+      // senao o WhatsApp segura o envio citado e estoura o tempo.
+      let participant = ctx.participant || undefined;
+      const meta = await this.getCachedGroupMetadata(jid, false).catch(() => null);
+      if (meta && participant) {
+        const found = this.findGroupParticipant(meta, [
+          participant,
+          (ctx as { participantAlt?: string }).participantAlt,
+        ], true);
+        if (found?.id) participant = found.id;
+      }
       const targetMsg = {
         key: {
           remoteJid: jid,
           id: ctx.stanzaId,
-          participant: ctx.participant || undefined,
+          participant,
           fromMe: false,
         },
         message: quotedMessage,
       } as WAMessage;
-      await this.sendAjudaInstant(sock, jid, targetMsg, tutorial);
+      await this.sendAjudaInstant(sock, jid, targetMsg, tutorial, msg);
     } else {
       // Sem mensagem citada, responde quem pediu ajuda.
       await this.sendAjudaInstant(sock, jid, msg, tutorial);
@@ -5372,19 +5383,30 @@ class WhatsAppBotManager extends EventEmitter {
     sock: WASocket,
     jid: string,
     quotedMsg: WAMessage,
-    text: string
+    text: string,
+    fallbackMsg?: WAMessage
   ): Promise<void> {
-    try {
-      const sent = await Promise.race([
+    const attempt = (quoted: WAMessage) =>
+      Promise.race([
         sock.sendMessage(
           jid,
           { text, linkPreview: null },
-          { quoted: quotedMsg, useCachedGroupMetadata: true }
+          { quoted, useCachedGroupMetadata: true }
         ),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('timeout 8s')), 8000)
+          setTimeout(() => reject(new Error('timeout 20s')), 20000)
         ),
       ]);
+    try {
+      let sent: Awaited<ReturnType<typeof attempt>>;
+      try {
+        sent = await attempt(quotedMsg);
+      } catch (firstErr) {
+        console.error('[ajuda-cmd] primeira tentativa falhou:', firstErr);
+        await this.clearGroupDeliveryCaches(jid).catch(() => {});
+        await this.getCachedGroupMetadata(jid, true).catch(() => undefined);
+        sent = await attempt(fallbackMsg || quotedMsg);
+      }
       const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
       if (sentId) {
         const nowSent = Date.now();
