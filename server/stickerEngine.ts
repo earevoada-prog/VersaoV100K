@@ -941,14 +941,14 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
             : clampedDuration <= 6.0
               ? [
                   {
-                    fps: 10,
-                    quality: 60,
+                    fps: 12,
+                    quality: 72,
                     duration: clampedDuration,
-                    compressionLevel: 4,
+                    compressionLevel: 6,
                     innerSize: 512,
                   },
-                  { fps: 9, quality: 40, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
-                  { fps: 8, quality: 34, duration: clampedDuration, compressionLevel: 2, innerSize: 448 },
+                  { fps: 10, quality: 56, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
+                  { fps: 9, quality: 44, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
                   {
                     fps: 6,
                     quality: 32,
