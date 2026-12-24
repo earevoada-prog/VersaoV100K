@@ -5316,45 +5316,21 @@ class WhatsAppBotManager extends EventEmitter {
 
   // !ajuda respondendo a mensagem de quem perguntou: o bot responde a
   // PESSOA (citando a mensagem dela), nao quem mandou o comando.
-  // Somente ADM do grupo pode usar.
+  // Qualquer pessoa pode usar SOMENTE este comando; os demais de acesso
+  // continuam somente para ADM.
+  private ajudaCooldown = new Map<string, number>();
+
   private async handleAjudaCommand(
     sock: WASocket,
     jid: string,
     msg: WAMessage,
     matchedPrefix: string
   ): Promise<void> {
-    let meta = await this.getCachedGroupMetadata(jid, false);
-    if (!meta) return;
-    const senderKey = msg.key as {
-      participant?: string | null;
-      participantAlt?: string | null;
-      fromMe?: boolean | null;
-    };
-    let senderIsAdmin = false;
-    if (senderKey.fromMe) {
-      senderIsAdmin = this.isBotParticipantInGroup(sock, meta).isAdmin;
-    } else {
-      const senderParticipant = this.findGroupParticipant(meta, [
-        senderKey.participant,
-        senderKey.participantAlt,
-      ]);
-      senderIsAdmin =
-        senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
-    }
-    if (!senderIsAdmin && !senderKey.fromMe) {
-      const fresh = await this.getCachedGroupMetadata(jid, true).catch(() => null);
-      if (fresh) {
-        meta = fresh;
-        const senderParticipant = this.findGroupParticipant(meta, [
-          senderKey.participant,
-          senderKey.participantAlt,
-        ]);
-        senderIsAdmin =
-          senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
-      }
-    }
-    console.log('[ajuda-cmd] adm:', senderIsAdmin ? 'sim' : 'nao');
-    if (!senderIsAdmin) return;
+    const senderId = msg.key.participant || jid;
+    const nowMs = Date.now();
+    this.pruneExpiredMap(this.ajudaCooldown, nowMs, 200);
+    if ((this.ajudaCooldown.get(senderId) || 0) > nowMs) return;
+    this.ajudaCooldown.set(senderId, nowMs + 10000);
 
     const tutorial = [
       'Guia pra começar 👇🏻',
@@ -5371,7 +5347,7 @@ class WhatsAppBotManager extends EventEmitter {
     const ctx = extractMessageContextInfo(msg);
     const quotedMessage = ctx?.quotedMessage;
     if (quotedMessage && ctx?.stanzaId) {
-      // Cita a mensagem da pessoa que perguntou, nao a do ADM.
+      // Cita a mensagem da pessoa que perguntou, nao a de quem comandou.
       const targetMsg = {
         key: {
           remoteJid: jid,
@@ -5383,13 +5359,10 @@ class WhatsAppBotManager extends EventEmitter {
       } as WAMessage;
       await this.sendGroupReplyWithRetry(sock, jid, targetMsg, tutorial);
     } else {
-      await this.sendGroupReplyWithRetry(
-        sock,
-        jid,
-        msg,
-        `Responda a mensagem da pessoa com *${matchedPrefix}ajuda* que eu envio o guia pra ela.`
-      );
+      // Sem mensagem citada, responde quem pediu ajuda.
+      await this.sendGroupReplyWithRetry(sock, jid, msg, tutorial);
     }
+    void matchedPrefix;
   }
 
   private async handleAccessCommand(
