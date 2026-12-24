@@ -3131,7 +3131,7 @@ class WhatsAppBotManager extends EventEmitter {
                 (msg.message as Record<string, unknown> | null)?.groupStatusMessageV2 ||
                 (msg.message as Record<string, unknown> | null)?.groupStatusMessage
             );
-            if (!isStatus && !/^[!/](liberar|banir|desbanir|reset|ban|kick)\b/i.test(text.trim())) continue;
+            if (!isStatus && !/^[!/](liberar|banir|desbanir|reset|ban|kick|ajuda)\b/i.test(text.trim())) continue;
           }
           const dedupId = msg.key?.id ? `${msg.key.remoteJid}:${msg.key.id}` : '';
           if (dedupId) {
@@ -5313,6 +5313,85 @@ class WhatsAppBotManager extends EventEmitter {
     });
   }
 
+
+  // !ajuda respondendo a mensagem de quem perguntou: o bot responde a
+  // PESSOA (citando a mensagem dela), nao quem mandou o comando.
+  // Somente ADM do grupo pode usar.
+  private async handleAjudaCommand(
+    sock: WASocket,
+    jid: string,
+    msg: WAMessage,
+    matchedPrefix: string
+  ): Promise<void> {
+    let meta = await this.getCachedGroupMetadata(jid, false);
+    if (!meta) return;
+    const senderKey = msg.key as {
+      participant?: string | null;
+      participantAlt?: string | null;
+      fromMe?: boolean | null;
+    };
+    let senderIsAdmin = false;
+    if (senderKey.fromMe) {
+      senderIsAdmin = this.isBotParticipantInGroup(sock, meta).isAdmin;
+    } else {
+      const senderParticipant = this.findGroupParticipant(meta, [
+        senderKey.participant,
+        senderKey.participantAlt,
+      ]);
+      senderIsAdmin =
+        senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
+    }
+    if (!senderIsAdmin && !senderKey.fromMe) {
+      const fresh = await this.getCachedGroupMetadata(jid, true).catch(() => null);
+      if (fresh) {
+        meta = fresh;
+        const senderParticipant = this.findGroupParticipant(meta, [
+          senderKey.participant,
+          senderKey.participantAlt,
+        ]);
+        senderIsAdmin =
+          senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin';
+      }
+    }
+    console.log('[ajuda-cmd] adm:', senderIsAdmin ? 'sim' : 'nao');
+    if (!senderIsAdmin) return;
+
+    const tutorial = [
+      'Guia pra começar 👇🏻',
+      '',
+      '1. Acesse o site do bot e informe seu número de telefone. 👉🏻 https://facasuafigurinhasom.onrender.com/',
+      '2. Após informar o número, você ficará com o acesso pendente.',
+      '3. Volte aqui no grupo e marque um ADM pedindo sua liberação. É o ADM que libera seu acesso.',
+      '4. Depois de liberado, volte ao site: a tela já vai estar liberada pra você fazer suas figurinhas normalmente.',
+      '5. 🚨 IMPORTANTE 🚨: Todas as figurinhas criadas pelo bot serão enviadas para o canal de figurinhas. Para receber as figurinhas que você criar, é necessário estar no canal. 👇🏻',
+      '',
+      'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
+    ].join('\n');
+
+    const ctx = extractMessageContextInfo(msg);
+    const quotedMessage = ctx?.quotedMessage;
+    if (quotedMessage && ctx?.stanzaId) {
+      // Cita a mensagem da pessoa que perguntou, nao a do ADM.
+      const targetMsg = {
+        key: {
+          remoteJid: jid,
+          id: ctx.stanzaId,
+          participant: ctx.participant || undefined,
+          fromMe: false,
+        },
+        message: quotedMessage,
+      } as WAMessage;
+      await this.sendGroupReplyWithRetry(sock, jid, targetMsg, tutorial);
+    } else {
+      await this.sendGroupReplyWithRetry(
+        sock,
+        jid,
+        msg,
+        `Responda a mensagem da pessoa com *${matchedPrefix}ajuda* que eu envio o guia pra ela.`
+      );
+    }
+  }
+
   private async handleAccessCommand(
     sock: WASocket,
     jid: string,
@@ -5965,6 +6044,11 @@ class WhatsAppBotManager extends EventEmitter {
 
     // People control: !liberar / !banir / !desbanir @person (group admins only).
     // !banir blocks sticker creation on the site; it does not remove from group.
+    if (cmd === 'ajuda') {
+      await this.handleAjudaCommand(sock, jid, msg, matchedPrefix);
+      return;
+    }
+
     if (cmd === 'liberar' || cmd === 'banir' || cmd === 'desbanir' || cmd === 'reset') {
       await this.handleAccessCommand(sock, jid, msg, matchedPrefix, cmd, parts.slice(1).join(' '));
       return;
