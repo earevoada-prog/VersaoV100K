@@ -2224,7 +2224,7 @@ class WhatsAppBotManager extends EventEmitter {
       stats.avgSendMs > 0 ? Math.min(4000, Math.max(800, stats.avgSendMs)) : 1400;
     const gateDelay = optimization.globalLimitEnabled ? (optimization.globalMinSendDelayMs ?? 800) : 0;
     const perJobMs = dlMs + encMs + sendMs + gateDelay;
-    const workers = 1; // serial jobs: see configStore maxConcurrentJobs note
+    const workers = 2;
 
     let baseMs = perJobMs;
     if (stage === 'queued') {
@@ -6714,7 +6714,7 @@ class WhatsAppBotManager extends EventEmitter {
 
   private pumpQueue(): void {
     const cfg = configStore.get();
-    const maxWorkers = 1; // serial jobs: see configStore maxConcurrentJobs note
+    const maxWorkers = 2; // duas figurinhas ao mesmo tempo (pedido do Natan, monitorando)
 
     while (this.activeWorkers < maxWorkers) {
       const nextJob = this.requestQueue.find((j) => j.status === 'queued');

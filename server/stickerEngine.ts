@@ -917,10 +917,10 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           const steps: EncodePass[] = [];
           let q = quality;
           let f = fps;
-          for (let i = 0; i < 8; i++) {
+          for (let i = 0; i < 5; i++) {
             steps.push({ fps: f, quality: q, duration: clampedDuration, compressionLevel: 4, innerSize: 512 });
-            q = Math.max(24, q - 7);
-            if (i >= 3 && f > 7) f -= 1;
+            q = Math.max(24, q - 12);
+            if (i >= 2 && f > 7) f -= 1;
           }
           steps.push({ fps: 6, quality: 26, duration: Math.min(clampedDuration, 6.0), compressionLevel: 2, innerSize: 384 });
           steps.push({ fps: 5, quality: 22, duration: Math.min(clampedDuration, 4.5), compressionLevel: 2, innerSize: 352 });
