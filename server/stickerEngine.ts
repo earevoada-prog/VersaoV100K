@@ -944,7 +944,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
                     fps: 12,
                     quality: 72,
                     duration: clampedDuration,
-                    compressionLevel: 6,
+                    compressionLevel: 4,
                     innerSize: 512,
                   },
                   { fps: 10, quality: 56, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
