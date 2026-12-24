@@ -25,6 +25,57 @@ import {
 } from '../api';
 import type { PublicDashboardState, PublicWebJobStatus } from '../types';
 
+
+const NEVE_PONTOS = Array.from({ length: 55 }, (_, i) => ({
+  left: (i * 37.7 + 11) % 100,
+  size: 2 + ((i * 13) % 4),
+  opacity: 0.35 + ((i * 7) % 60) / 100,
+  duration: 8 + ((i * 11) % 9),
+  delay: -((i * 17) % 15),
+}));
+const NEVE_FLOCOS = Array.from({ length: 10 }, (_, i) => ({
+  left: (i * 53.3 + 7) % 100,
+  size: 12 + ((i * 7) % 10),
+  duration: 10 + ((i * 13) % 8),
+  delay: -((i * 19) % 15),
+}));
+
+function Neve() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none">
+      {NEVE_PONTOS.map((p, i) => (
+        <span
+          key={`p-${i}`}
+          className="neve-ponto"
+          style={{
+            left: `${p.left}%`,
+            width: p.size,
+            height: p.size,
+            opacity: p.opacity,
+            animationDuration: `${p.duration}s`,
+            animationDelay: `${p.delay}s`,
+          }}
+        />
+      ))}
+      {NEVE_FLOCOS.map((f, i) => (
+        <span
+          key={`f-${i}`}
+          className="neve-floco"
+          style={{
+            left: `${f.left}%`,
+            fontSize: f.size,
+            opacity: 0.85,
+            animationDuration: `${f.duration}s`,
+            animationDelay: `${f.delay}s`,
+          }}
+        >
+          ❄
+        </span>
+      ))}
+    </div>
+  );
+}
+
 interface PublicHomeProps {
   publicState: PublicDashboardState;
   onPublicStateUpdate: (next: PublicDashboardState) => void;
@@ -813,6 +864,7 @@ export function PublicHome({
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 bg-[linear-gradient(180deg,rgba(10,8,25,0.08),rgba(10,8,25,0.16)_55%,rgba(8,8,14,0.48))]"
       />
+      <Neve />
       {/* Minimal Top Bar: Brand + ADM Gear only */}
       <header className="relative z-50 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">

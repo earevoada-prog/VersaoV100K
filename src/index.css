@@ -54,3 +54,24 @@ video::-webkit-media-controls-play-button {
   display: none !important;
   -webkit-appearance: none;
 }
+
+/* Neve de Natal: pontinhos e flocos caindo por cima de tudo, sem atrapalhar o toque */
+@keyframes neve-cair {
+  0% { transform: translateY(-4vh); }
+  100% { transform: translateY(108vh); }
+}
+.neve-ponto, .neve-floco {
+  position: fixed;
+  top: -4vh;
+  pointer-events: none;
+  z-index: 60;
+  animation-name: neve-cair;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+.neve-ponto { background: #fff; border-radius: 9999px; }
+.neve-floco { color: #fff; line-height: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .neve-ponto, .neve-floco { display: none; }
+}
