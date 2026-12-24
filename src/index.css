@@ -57,8 +57,18 @@ video::-webkit-media-controls-play-button {
 
 /* Neve de Natal: pontinhos e flocos caindo por cima de tudo, sem atrapalhar o toque */
 @keyframes neve-cair {
-  0% { transform: translateY(-4vh); }
-  100% { transform: translateY(108vh); }
+  0% { transform: translate3d(0, -4vh, 0); }
+  25% { transform: translate3d(2.5vw, 24vh, 0); }
+  50% { transform: translate3d(-2vw, 52vh, 0); }
+  75% { transform: translate3d(2vw, 80vh, 0); }
+  100% { transform: translate3d(-1.5vw, 108vh, 0); }
+}
+@keyframes neve-cair-inverso {
+  0% { transform: translate3d(0, -4vh, 0); }
+  25% { transform: translate3d(-2.5vw, 24vh, 0); }
+  50% { transform: translate3d(2vw, 52vh, 0); }
+  75% { transform: translate3d(-2vw, 80vh, 0); }
+  100% { transform: translate3d(1.5vw, 108vh, 0); }
 }
 .neve-ponto, .neve-floco {
   position: fixed;
@@ -72,6 +82,7 @@ video::-webkit-media-controls-play-button {
 }
 .neve-ponto { background: #fff; border-radius: 9999px; }
 .neve-floco { color: #fff; line-height: 1; }
+.neve-inverso { animation-name: neve-cair-inverso; }
 @media (prefers-reduced-motion: reduce) {
   .neve-ponto, .neve-floco { display: none; }
 }

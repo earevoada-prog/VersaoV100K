@@ -46,7 +46,7 @@ function Neve() {
       {NEVE_PONTOS.map((p, i) => (
         <span
           key={`p-${i}`}
-          className="neve-ponto"
+          className={i % 2 ? "neve-ponto neve-inverso" : "neve-ponto"}
           style={{
             left: `${p.left}%`,
             width: p.size,
@@ -60,7 +60,7 @@ function Neve() {
       {NEVE_FLOCOS.map((f, i) => (
         <span
           key={`f-${i}`}
-          className="neve-floco"
+          className={i % 2 ? "neve-floco neve-inverso" : "neve-floco"}
           style={{
             left: `${f.left}%`,
             fontSize: f.size,
