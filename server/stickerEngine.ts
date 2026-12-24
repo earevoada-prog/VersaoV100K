@@ -911,128 +911,29 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
         // Calibrate Pass 0 with -preset none + compression_level 1/2 so most HD 512x512 stickers succeed on Pass 0
         // without multi-pass re-decodes, and jump directly by byte ratio if a retry is needed.
         const targetFps = Math.max(6, Math.min(15, opts.optimization.fps || 10));
+        // Qualidade maxima primeiro; se nao couber, desce de pouquinho em
+        // pouquinho ate caber, pra cada figurinha ficar no melhor possivel.
+        const ladder = (fps: number, quality: number): EncodePass[] => {
+          const steps: EncodePass[] = [];
+          let q = quality;
+          let f = fps;
+          for (let i = 0; i < 8; i++) {
+            steps.push({ fps: f, quality: q, duration: clampedDuration, compressionLevel: 4, innerSize: 512 });
+            q = Math.max(24, q - 7);
+            if (i >= 3 && f > 7) f -= 1;
+          }
+          steps.push({ fps: 6, quality: 26, duration: Math.min(clampedDuration, 6.0), compressionLevel: 2, innerSize: 384 });
+          steps.push({ fps: 5, quality: 22, duration: Math.min(clampedDuration, 4.5), compressionLevel: 2, innerSize: 352 });
+          return steps;
+        };
         const passes: EncodePass[] =
           clampedDuration <= 3.5
-            ? [
-                {
-                  fps: Math.min(Math.max(targetFps, 10), 12),
-                  quality: 74,
-                  duration: clampedDuration,
-                  compressionLevel: 1,
-                  innerSize: 512,
-                },
-                {
-                  fps: Math.min(targetFps, 9),
-                  quality: 54,
-                  duration: clampedDuration,
-                  compressionLevel: 2,
-                  innerSize: 512,
-                },
-                { fps: 8, quality: 42, duration: clampedDuration, compressionLevel: 2, innerSize: 480 },
-                { fps: 7, quality: 34, duration: clampedDuration, compressionLevel: 2, innerSize: 416 },
-                {
-                  fps: 6,
-                  quality: 28,
-                  duration: Math.min(clampedDuration, 3.0),
-                  compressionLevel: 2,
-                  innerSize: 368,
-                },
-              ]
+            ? ladder(12, 80)
             : clampedDuration <= 6.0
-              ? [
-                  {
-                    fps: 12,
-                    quality: 72,
-                    duration: clampedDuration,
-                    compressionLevel: 4,
-                    innerSize: 512,
-                  },
-                  { fps: 10, quality: 56, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                  { fps: 9, quality: 44, duration: clampedDuration, compressionLevel: 4, innerSize: 512 },
-                  {
-                    fps: 6,
-                    quality: 32,
-                    duration: Math.min(clampedDuration, 5.0),
-                    compressionLevel: 2,
-                    innerSize: 384,
-                  },
-                  {
-                    fps: 5,
-                    quality: 26,
-                    duration: Math.min(clampedDuration, 4.0),
-                    compressionLevel: 2,
-                    innerSize: 352,
-                  },
-                ]
+              ? ladder(12, 74)
               : clampedDuration <= 8.0
-                ? [
-                    {
-                      fps: 9,
-                      quality: 50,
-                      duration: clampedDuration,
-                      compressionLevel: 4,
-                      innerSize: 512,
-                    },
-                    { fps: 8, quality: 36, duration: clampedDuration, compressionLevel: 2, innerSize: 512 },
-                    {
-                      fps: 8,
-                      quality: 30,
-                      duration: Math.min(clampedDuration, 7.5),
-                      compressionLevel: 2,
-                      innerSize: 448,
-                    },
-                    {
-                      fps: 6,
-                      quality: 30,
-                      duration: Math.min(clampedDuration, 6.0),
-                      compressionLevel: 2,
-                      innerSize: 384,
-                    },
-                    {
-                      fps: 5,
-                      quality: 26,
-                      duration: Math.min(clampedDuration, 4.5),
-                      compressionLevel: 2,
-                      innerSize: 352,
-                    },
-                  ]
-                : [
-                    {
-                      fps: 9,
-                      quality: 46,
-                      duration: clampedDuration,
-                      compressionLevel: 4,
-                      innerSize: 512,
-                    },
-                    {
-                      fps: 8,
-                      quality: 32,
-                      duration: Math.min(clampedDuration, 9.5),
-                      compressionLevel: 2,
-                      innerSize: 480,
-                    },
-                    {
-                      fps: 7,
-                      quality: 28,
-                      duration: Math.min(clampedDuration, 8.5),
-                      compressionLevel: 2,
-                      innerSize: 432,
-                    },
-                    {
-                      fps: 5,
-                      quality: 28,
-                      duration: Math.min(clampedDuration, 6.5),
-                      compressionLevel: 2,
-                      innerSize: 384,
-                    },
-                    {
-                      fps: 5,
-                      quality: 24,
-                      duration: Math.min(clampedDuration, 4.5),
-                      compressionLevel: 2,
-                      innerSize: 352,
-                    },
-                  ];
+                ? ladder(10, 58)
+                : ladder(9, 52);
 
         const firstPass = await encodeWebpPass(passes[0], opts.withAudio);
         let audioBuffer = firstPass.audio;
@@ -1056,13 +957,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
         let finalDuration = passes[0].duration;
 
         if (rawWebp.length > targetRawMaxBytes) {
-          const ratio = rawWebp.length / Math.max(1, targetRawMaxBytes);
-          const startIdx =
-            ratio > 2.35
-              ? Math.min(3, passes.length - 1)
-              : ratio > 1.45
-                ? Math.min(2, passes.length - 1)
-                : 1;
+          const startIdx = 1;
 
           for (let i = startIdx; i < passes.length; i++) {
             throwIfAborted(signal);
