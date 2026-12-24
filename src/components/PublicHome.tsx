@@ -30,14 +30,14 @@ const NEVE_PONTOS = Array.from({ length: 55 }, (_, i) => ({
   left: (i * 37.7 + 11) % 100,
   size: 2 + ((i * 13) % 4),
   opacity: 0.35 + ((i * 7) % 60) / 100,
-  duration: 8 + ((i * 11) % 9),
-  delay: -((i * 17) % 15),
+  duration: 16 + ((i * 11) % 14),
+  delay: -((i * 17) % 28),
 }));
 const NEVE_FLOCOS = Array.from({ length: 10 }, (_, i) => ({
   left: (i * 53.3 + 7) % 100,
   size: 12 + ((i * 7) % 10),
-  duration: 10 + ((i * 13) % 8),
-  delay: -((i * 19) % 15),
+  duration: 20 + ((i * 13) % 12),
+  delay: -((i * 19) % 30),
 }));
 
 function Neve() {
