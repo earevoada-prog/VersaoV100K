@@ -5357,12 +5357,44 @@ class WhatsAppBotManager extends EventEmitter {
         },
         message: quotedMessage,
       } as WAMessage;
-      await this.sendGroupReplyWithRetry(sock, jid, targetMsg, tutorial);
+      await this.sendAjudaInstant(sock, jid, targetMsg, tutorial);
     } else {
       // Sem mensagem citada, responde quem pediu ajuda.
-      await this.sendGroupReplyWithRetry(sock, jid, msg, tutorial);
+      await this.sendAjudaInstant(sock, jid, msg, tutorial);
     }
     void matchedPrefix;
+  }
+
+
+  // Envio direto do !ajuda, fora da fila de envios do grupo e sem gerar
+  // previa de link: tem que ser instantaneo, igual aos comandos de ADM.
+  private async sendAjudaInstant(
+    sock: WASocket,
+    jid: string,
+    quotedMsg: WAMessage,
+    text: string
+  ): Promise<void> {
+    try {
+      const sent = await Promise.race([
+        sock.sendMessage(
+          jid,
+          { text, linkPreview: null },
+          { quoted: quotedMsg, useCachedGroupMetadata: true }
+        ),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('timeout 8s')), 8000)
+        ),
+      ]);
+      const sentId = (sent as { key?: { id?: string } } | undefined)?.key?.id;
+      if (sentId) {
+        const nowSent = Date.now();
+        this.pruneExpiredMap(this.botSentMsgIds, nowSent, 500);
+        this.botSentMsgIds.set(`${jid}:${sentId}`, nowSent + 2 * 60 * 1000);
+      }
+      console.log('[ajuda-cmd] guia enviado');
+    } catch (err) {
+      console.error('[ajuda-cmd] falha ao enviar guia:', err);
+    }
   }
 
   private async handleAccessCommand(
