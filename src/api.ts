@@ -525,3 +525,11 @@ export async function removePendingNotInGroup(adminToken: string) {
     adminToken
   );
 }
+
+export async function clearOldApproved(adminToken: string, before: string) {
+  return apiFetch<{ ok: boolean; removed: number }>(
+    '/api/admin/people/clear-old-approved',
+    { method: 'POST', body: JSON.stringify({ before }) },
+    adminToken
+  );
+}

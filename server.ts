@@ -498,6 +498,13 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json({ ok: true });
   });
 
+  app.post('/api/admin/people/clear-old-approved', requireAdmin, (req, res) => {
+    const before = String(req.body?.before || '');
+    if (!before) { res.status(400).json({ error: 'Informe a data de corte.' }); return; }
+    const removed = accessControl.clearOldApproved(before);
+    res.json({ ok: true, removed });
+  });
+
   app.delete('/api/admin/people/:phone', requireAdmin, (req, res) => {
     const phone = normalizePhone(req.params.phone || '');
     if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }

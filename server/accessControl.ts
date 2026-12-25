@@ -394,6 +394,19 @@ class AccessControlStore {
     return 'pending';
   }
 
+  clearOldApproved(beforeIso: string): number {
+    let removed = 0;
+    for (const [phone, rec] of [...this.people]) {
+      if (rec.status === 'approved' && (!rec.approvedAt || rec.approvedAt < beforeIso)) {
+        this.people.delete(phone);
+        this.deleted[phone] = new Date().toISOString();
+        removed++;
+      }
+    }
+    if (removed) this.save(true);
+    return removed;
+  }
+
   remove(phone: string): boolean {
     const ok = this.people.delete(phone);
     if (ok) {

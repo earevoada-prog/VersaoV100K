@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Trophy, Undo2, Users } from 'lucide-react';
-import { approveGroupMembers, fetchPeople, openStickerPreview, personAction, removePendingNotInGroup, type PersonView } from '../api';
+import { approveGroupMembers, fetchPeople, openStickerPreview, personAction, removePendingNotInGroup, clearOldApproved, type PersonView } from '../api';
 
 interface PeopleTabProps {
   adminToken: string;
@@ -79,6 +79,20 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível conferir o grupo.');
+    } finally {
+      setGroupBusy(false);
+    }
+  };
+
+  const clearOld = async () => {
+    setGroupBusy(true);
+    setGroupResult(null);
+    try {
+      const result = await clearOldApproved(adminToken, '2026-12-25T14:20:00.000Z');
+      setGroupResult(`${result.removed} cadastro(s) antigo(s) foram apagados.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível apagar os cadastros antigos.');
     } finally {
       setGroupBusy(false);
     }
@@ -271,6 +285,14 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
           className="inline-flex items-center gap-2 rounded-xl bg-zinc-700 hover:bg-zinc-600 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5 ml-2"
         >
           Apagar pendentes fora do grupo
+        </button>
+        <button
+          type="button"
+          onClick={() => void clearOld()}
+          disabled={groupBusy}
+          className="inline-flex items-center gap-2 rounded-xl bg-red-700 hover:bg-red-600 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5 ml-2"
+        >
+          Apagar cadastros antigos
         </button>
         {groupResult && <p className="text-xs text-emerald-300">{groupResult}</p>}
       </div>
