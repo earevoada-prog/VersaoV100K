@@ -44,10 +44,14 @@ const ACCESS_TOKEN_KEY = 'zapsticker_access_token';
 
 export function getAccessToken(): string | null {
   try {
-    return localStorage.getItem(ACCESS_TOKEN_KEY);
+    const saved = localStorage.getItem(ACCESS_TOKEN_KEY);
+    if (saved) return saved;
   } catch {
-    return null;
+    // segue para o cookie
   }
+  // Cookie de reserva: se o navegador limpar o armazenamento, continua logado.
+  const match = document.cookie.match(new RegExp(`(?:^|; )${ACCESS_TOKEN_KEY}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
 }
 
 export function setAccessToken(token: string | null): void {
@@ -56,6 +60,13 @@ export function setAccessToken(token: string | null): void {
     else localStorage.removeItem(ACCESS_TOKEN_KEY);
   } catch {
     // Ignore storage errors
+  }
+  try {
+    document.cookie = token
+      ? `${ACCESS_TOKEN_KEY}=${encodeURIComponent(token)}; max-age=${60 * 60 * 24 * 365}; path=/; SameSite=Lax`
+      : `${ACCESS_TOKEN_KEY}=; max-age=0; path=/; SameSite=Lax`;
+  } catch {
+    // Ignore cookie errors
   }
 }
 

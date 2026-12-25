@@ -26,6 +26,7 @@ export interface PersonRecord {
   phone: string; // digits only, with country code
   status: PersonStatus;
   tokenHash: string | null;
+  tokenHashes?: string[];
   passwordHash?: string | null;
   requestedAt: string;
   approvedAt: string | null;
@@ -301,6 +302,10 @@ class AccessControlStore {
       return { status: rec.status, wrongPassword: true };
     }
     const token = crypto.randomBytes(32).toString('hex');
+    // Login novo nao derruba os aparelhos ja logados: guarda varios tokens.
+    const hashes = new Set([...(rec.tokenHashes || []), ...(rec.tokenHash ? [rec.tokenHash] : [])]);
+    hashes.add(hashToken(token));
+    rec.tokenHashes = [...hashes].slice(-10);
     rec.tokenHash = hashToken(token);
     if (rec.status === 'pending') rec.requestedAt = new Date().toISOString();
     this.touch(rec);
@@ -313,7 +318,7 @@ class AccessControlStore {
     if (!token) return null;
     const hash = hashToken(token);
     for (const rec of this.people.values()) {
-      if (rec.tokenHash === hash) return rec;
+      if (rec.tokenHash === hash || (rec.tokenHashes || []).includes(hash)) return rec;
     }
     return null;
   }
@@ -383,6 +388,7 @@ class AccessControlStore {
       rec.status = 'banned';
       rec.bannedAt = new Date().toISOString();
       rec.tokenHash = null;
+      rec.tokenHashes = [];
     }
     this.touch(rec);
     this.save(true);
@@ -396,6 +402,7 @@ class AccessControlStore {
     rec.status = 'pending';
     rec.bannedAt = null;
     rec.tokenHash = null;
+    rec.tokenHashes = [];
     rec.requestedAt = new Date().toISOString();
     this.touch(rec);
     this.save(true);
