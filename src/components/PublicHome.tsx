@@ -341,6 +341,7 @@ export function PublicHome({
   const [accessState, setAccessState] = useState<'checking' | 'locked' | 'granted'>('checking');
   const [dialCode] = useState(detectDialCode);
   const [accessPhone, setAccessPhone] = useState(() => `+${detectDialCode()} `);
+  const [accessPassword, setAccessPassword] = useState('');
   const [accessStatus, setAccessStatus] = useState<'pending' | 'approved' | 'banned' | 'claimed' | null>(null);
   const [accessGroupLink, setAccessGroupLink] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -385,7 +386,7 @@ export function PublicHome({
       const fullPhone = typed.startsWith('+') || digits.length >= 12
         ? typed
         : `+${dialCode}${digits}`;
-      const result = await requestAccess(fullPhone);
+      const result = await requestAccess(fullPhone, accessPassword);
       setAccessGroupLink(result.groupLink || null);
       // Save this browser's code right away, even while pending: only
       // this browser can be liberated for that number.
@@ -941,6 +942,17 @@ export function PublicHome({
                 placeholder={`+${dialCode} seu número`}
                 className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
               />
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={accessPassword}
+                onChange={(e) => setAccessPassword(e.target.value)}
+                placeholder="Sua senha"
+                className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
+              />
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Primeira vez? Crie uma senha. Depois é só entrar com número + senha em qualquer celular.
+              </p>
               {accessError && (
                 <p className="text-xs text-red-300 bg-red-950/50 border border-red-800/60 rounded-xl px-3.5 py-3">{accessError}</p>
               )}
@@ -973,7 +985,7 @@ export function PublicHome({
               )}
               <button
                 type="submit"
-                disabled={accessBusy || accessState === 'checking' || !accessPhone.trim()}
+                disabled={accessBusy || accessState === 'checking' || !accessPhone.trim() || accessPassword.length < 4}
                 className="w-full px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-sm font-semibold transition-colors inline-flex items-center justify-center gap-2"
               >
                 {accessBusy || accessState === 'checking' ? <Loader2 className="w-4 h-4 animate-spin" /> : null}

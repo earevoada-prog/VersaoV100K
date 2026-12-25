@@ -26,6 +26,7 @@ export interface PersonRecord {
   phone: string; // digits only, with country code
   status: PersonStatus;
   tokenHash: string | null;
+  passwordHash?: string | null;
   requestedAt: string;
   approvedAt: string | null;
   bannedAt: string | null;
@@ -139,6 +140,18 @@ export function formatPhone(phone: string): string {
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return `${salt}:${crypto.scryptSync(password, salt, 64).toString('hex')}`;
+}
+
+function verifyPassword(password: string, stored?: string | null): boolean {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, expected] = stored.split(':');
+  const actual = crypto.scryptSync(password, salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
 }
 
 class AccessControlStore {
@@ -257,10 +270,9 @@ class AccessControlStore {
   // request in the panel so the real person can ask again).
   requestAccess(
     phone: string,
+    password: string,
     existingToken?: string | null
-  ): { status: PersonStatus; token?: string; claimed?: boolean } {
-    const ownsDevice = (rec: PersonRecord) =>
-      Boolean(existingToken && rec.tokenHash && rec.tokenHash === hashToken(existingToken));
+  ): { status: PersonStatus; token?: string; wrongPassword?: boolean } {
     let rec = this.people.get(phone);
     if (!rec) {
       const token = crypto.randomBytes(32).toString('hex');
@@ -268,6 +280,7 @@ class AccessControlStore {
         phone,
         status: 'pending',
         tokenHash: hashToken(token),
+        passwordHash: hashPassword(password),
         requestedAt: new Date().toISOString(),
         approvedAt: null,
         bannedAt: null,
@@ -281,23 +294,18 @@ class AccessControlStore {
       return { status: 'pending', token };
     }
     if (rec.status === 'banned') return { status: 'banned' };
-    if (!rec.tokenHash) {
-      // Legacy/manual record with no browser bound yet: bind this one.
-      const token = crypto.randomBytes(32).toString('hex');
-      rec.tokenHash = hashToken(token);
-      if (rec.status === 'pending') rec.requestedAt = new Date().toISOString();
-      this.touch(rec);
-      this.save(true);
-      return { status: rec.status, token };
+    if (!rec.passwordHash) {
+      // Cadastro antigo sem senha: a primeira senha digitada fica salva.
+      rec.passwordHash = hashPassword(password);
+    } else if (!verifyPassword(password, rec.passwordHash)) {
+      return { status: rec.status, wrongPassword: true };
     }
-    if (ownsDevice(rec)) {
-      if (rec.status === 'pending') {
-        rec.requestedAt = new Date().toISOString();
-        this.save();
-      }
-      return { status: rec.status };
-    }
-    return { status: rec.status, claimed: true };
+    const token = crypto.randomBytes(32).toString('hex');
+    rec.tokenHash = hashToken(token);
+    if (rec.status === 'pending') rec.requestedAt = new Date().toISOString();
+    this.touch(rec);
+    this.save(true);
+    return { status: rec.status, token };
   }
 
   // Any-status lookup for the bound browser (pending/banned screens).

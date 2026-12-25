@@ -67,11 +67,11 @@ export interface AccessRequestResult {
   groupLink?: string;
 }
 
-export async function requestAccess(phone: string) {
+export async function requestAccess(phone: string, password: string) {
   return apiFetch<AccessRequestResult>('/api/public/access/request', {
     method: 'POST',
     headers: { 'x-access-token': getAccessToken() || '' },
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify({ phone, password }),
   });
 }
 

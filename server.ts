@@ -201,12 +201,20 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
       res.status(400).json({ error: 'Número inválido. Use o formato +55 11 99999-9999.' });
       return;
     }
-    const result = accessControl.requestAccess(phone, req.header('x-access-token'));
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (password.length < 4) {
+      res.status(400).json({ error: 'Crie uma senha com pelo menos 4 caracteres.' });
+      return;
+    }
+    const result = accessControl.requestAccess(phone, password, req.header('x-access-token'));
+    if (result.wrongPassword) {
+      res.status(401).json({ error: 'Senha incorreta para este número.' });
+      return;
+    }
     res.json({
       status: result.status,
       phone: formatPhone(phone),
       ...(result.token ? { token: result.token } : {}),
-      ...(result.claimed ? { claimed: true } : {}),
       groupLink: configStore.get().welcomeGroupInviteLink,
     });
   });
