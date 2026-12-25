@@ -5335,7 +5335,7 @@ class WhatsAppBotManager extends EventEmitter {
     const tutorial = [
       'Guia pra começar 👇🏻',
       '',
-      '1. Acesse o site do bot e informe seu número de telefone. 👉🏻 https://facasuafigurinhasom.onrender.com/',
+      '1. Acesse o site do bot e informe seu número de telefone. 👉🏻 https://facasuafigurinhasom-zp14.onrender.com/',
       '2. Após informar o número, você ficará com o acesso pendente.',
       '3. Volte aqui no grupo e marque um ADM pedindo sua liberação. É o ADM que libera seu acesso.',
       '4. Depois de liberado, volte ao site: a tela já vai estar liberada pra você fazer suas figurinhas normalmente.',

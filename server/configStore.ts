@@ -137,7 +137,7 @@ export const DEFAULT_CONFIG: BotConfig = {
   welcomeGroupName: 'Figurinhas com Áudio',
   welcomeGroupInviteLink: 'https://chat.whatsapp.com/Eq2gybtUt3L8YqYWeXV7EN',
   welcomeMessage: DEFAULT_WELCOME_MESSAGE,
-  welcomeBotLink: 'https://facasuafigurinhasom.onrender.com',
+  welcomeBotLink: 'https://facasuafigurinhasom-zp14.onrender.com',
   welcomeChannelLink: 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
   commands: {
     audioSticker: ['som', 'a', 'audio'],
