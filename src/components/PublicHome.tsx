@@ -490,7 +490,7 @@ export function PublicHome({
       return urlMatch[0].replace(/[.,;:!?)\]}"'›»]+$/, '');
     }
     const bareMatch = cleaned.match(
-      /(?:^|[\s<("'\u201C])((?:[a-z0-9-]+\.)?(?:instagram\.com|instagr\.am|ddinstagram\.com|kkinstagram\.com|uuinstagram\.com|tiktok\.com|vxtiktok\.com|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|t\.co|threads\.net|threads\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|reddit\.com|kwai\.com)\/[^\s<>"{}|\\^`[\]]+)/i
+      /(?:^|[\s<("'\u201C])((?:[a-z0-9-]+\.)?(?:instagram\.com|instagr\.am|ddinstagram\.com|kkinstagram\.com|uuinstagram\.com|tiktok\.com|vxtiktok\.com|x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com|t\.co|threads\.net|threads\.com|youtube\.com|youtu\.be|facebook\.com|fb\.watch|reddit\.com|kwai\.com|pinterest\.com|pin\.it)\/[^\s<>"{}|\\^`[\]]+)/i
     );
     if (bareMatch?.[1]) {
       return `https://${bareMatch[1].replace(/[.,;:!?)\]}"'›»]+$/, '')}`;
@@ -512,11 +512,20 @@ export function PublicHome({
     try {
       const parsed = new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
       const host = parsed.hostname.toLowerCase();
-      return SUPPORTED_LINK_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+      if (SUPPORTED_LINK_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) return true;
+      // Pinterest só no modo foto.
+      return (
+        isPhotoMode &&
+        (host === 'pin.it' || /(^|\.)pinterest\.[a-z]{2,}(\.[a-z]{2})?$/.test(host))
+      );
     } catch {
       return false;
     }
   }
+
+  const supportedLinkMsg = isPhotoMode
+    ? '⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram, X ou Pinterest.'
+    : '⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram ou X.';
 
   function looksLikeLink(rawText: string): boolean {
     const text = rawText.trim();
@@ -556,6 +565,11 @@ export function PublicHome({
       ) {
         const ttMatch = parsed.pathname.match(/\/(?:video|photo)\/(\d+)/i);
         if (ttMatch?.[1]) return `tt:item:${ttMatch[1]}`;
+      }
+
+      if (host === 'pin.it' || /(^|\.)pinterest\.[a-z]{2,}(\.[a-z]{2})?$/.test(host)) {
+        const pinMatch = parsed.pathname.match(/\/pin\/(\d+)/i);
+        if (pinMatch?.[1]) return `pin:${pinMatch[1]}`;
       }
 
       if (host === 'youtu.be') {
@@ -772,12 +786,16 @@ export function PublicHome({
 
     const trimmedUrl = url.trim();
     if (!trimmedUrl) {
-      setSubmitError('Cole um link do TikTok, Instagram ou X.');
+      setSubmitError(
+        isPhotoMode
+          ? 'Cole um link do TikTok, Instagram, X ou Pinterest.'
+          : 'Cole um link do TikTok, Instagram ou X.'
+      );
       urlInputRef.current?.focus();
       return;
     }
     if (!isSupportedStickerLink(trimmedUrl)) {
-      setSubmitError('⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram ou X.');
+      setSubmitError(supportedLinkMsg);
       urlInputRef.current?.focus();
       return;
     }
@@ -1181,7 +1199,7 @@ export function PublicHome({
                 </div>
                 {url.trim() && looksLikeLink(url) && !isSupportedStickerLink(url) && (
                   <p className="mt-2.5 px-3 py-2 rounded-lg bg-red-950/60 border border-red-900/70 text-xs text-red-300 leading-relaxed">
-                    ⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram ou X.
+                    {supportedLinkMsg}
                   </p>
                 )}
                 {pasteNotice && (

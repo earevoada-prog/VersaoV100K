@@ -6441,7 +6441,8 @@ class WhatsAppBotManager extends EventEmitter {
     clientIp?: string;
     personPhone?: string;
   }): PublicWebJobStatus {
-    const check = validateSocialMediaUrl(params.url);
+    const isPhotoMode = params.mode === 'foto';
+    const check = validateSocialMediaUrl(params.url, { allowPinterest: isPhotoMode });
     if (!check.valid) {
       throw new Error(check.reason);
     }
@@ -6456,7 +6457,7 @@ class WhatsAppBotManager extends EventEmitter {
       throw new Error('O serviço de figurinhas está temporariamente indisponível. Tente novamente em instantes.');
     }
 
-    const isPhoto = params.mode === 'foto';
+    const isPhoto = isPhotoMode;
     const hasGroupTarget = !isPhoto && Boolean(cfg.targetGroupJid);
     const hasChannelTarget = isPhoto
       ? Boolean(cfg.photoChannelJid || cfg.photoChannelInviteLink)
@@ -6628,7 +6629,7 @@ class WhatsAppBotManager extends EventEmitter {
       throw new Error('O serviço de figurinhas está temporariamente indisponível. Tente novamente em instantes.');
     }
 
-    const isPhoto = params.mode === 'foto';
+    const isPhoto = isPhotoMode;
     const hasGroupTarget = !isPhoto && Boolean(cfg.targetGroupJid);
     const hasChannelTarget = isPhoto
       ? Boolean(cfg.photoChannelJid || cfg.photoChannelInviteLink)
@@ -6947,7 +6948,8 @@ class WhatsAppBotManager extends EventEmitter {
           true,
           signal,
           0,
-          job.withAudio
+          job.withAudio,
+          isPhoto
         );
         if (!isPhoto && (!downloaded.isVideo || downloaded.mimeType.toLowerCase().startsWith('image/'))) {
           if (downloaded.filePath && fs.existsSync(downloaded.filePath)) {

@@ -1,7 +1,7 @@
 export type StickerFraming = 'cover' | 'contain';
 export type ConnectionState = 'disconnected' | 'connecting' | 'qr' | 'pairing' | 'connected';
 export type ConnectionQuality = 'excelente' | 'estavel' | 'instavel' | 'offline';
-export type SupportedPlatform = 'instagram' | 'tiktok' | 'x' | 'web';
+export type SupportedPlatform = 'instagram' | 'tiktok' | 'x' | 'pinterest' | 'web';
 export type WebJobStage = 'queued' | 'downloading' | 'encoding' | 'sending' | 'done' | 'error';
 
 export interface GroupConfig {

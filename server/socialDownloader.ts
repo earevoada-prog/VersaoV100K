@@ -9,6 +9,7 @@ import {
   assertSafePublicHttpsUrl,
   resolveSafeTempPath,
   validateSocialMediaUrl,
+  validateUploadedPhotoFile,
   type SupportedPlatform,
 } from './security.ts';
 
@@ -103,6 +104,7 @@ function getPlatformReferer(platform?: SupportedPlatform): string | undefined {
   if (platform === 'tiktok') return 'https://www.tiktok.com/';
   if (platform === 'x') return 'https://x.com/';
   if (platform === 'instagram') return 'https://www.instagram.com/';
+  if (platform === 'pinterest') return 'https://www.pinterest.com/';
   return undefined;
 }
 
@@ -3102,6 +3104,229 @@ async function resolveAndDownloadInstagramFallbacks(
   };
 }
 
+
+// ==========================================
+// Pinterest (só modo foto): imagem, GIF ou vídeo do pin
+// ==========================================
+
+async function fetchPinterestPinHtml(
+  startUrl: URL,
+  externalSignal?: AbortSignal
+): Promise<{ finalUrl: URL; html: string }> {
+  let current = startUrl;
+  for (let hop = 0; hop < 6; hop++) {
+    throwIfAborted(externalSignal);
+    const safe = await assertSafePublicHttpsUrl(current.toString());
+    const { signal, cleanup } = combineAbortSignals(externalSignal, 10000);
+    try {
+      const res = await fetch(safe.toString(), {
+        signal,
+        redirect: 'manual',
+        keepalive: false,
+        headers: {
+          'User-Agent': CHROME_UA,
+          'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
+          Accept: 'text/html,application/xhtml+xml,*/*',
+        },
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        await res.body?.cancel().catch(() => {});
+        if (!loc) break;
+        const resolved = new URL(loc, safe.toString());
+        const checked = validateSocialMediaUrl(resolved.toString(), { allowPinterest: true });
+        if (!checked.valid || checked.platform !== 'pinterest') break;
+        current = checked.url;
+        continue;
+      }
+      if (!res.ok || !res.body) break;
+      // Teto de leitura: página do pin é grande, mas o JSON da mídia vem nela.
+      const reader = res.body.getReader();
+      const chunks: Buffer[] = [];
+      let total = 0;
+      const cap = 10 * 1024 * 1024;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > cap) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        chunks.push(Buffer.from(value));
+      }
+      return { finalUrl: safe, html: Buffer.concat(chunks).toString('utf8') };
+    } finally {
+      cleanup();
+    }
+  }
+  return { finalUrl: current, html: '' };
+}
+
+interface PinterestCandidate {
+  mediaUrl: string;
+  kind: 'video' | 'gif' | 'image';
+  score: number;
+}
+
+function extractPinterestCandidates(html: string): PinterestCandidate[] {
+  const decoded = html
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u002F/gi, '/')
+    .replace(/\\\//g, '/')
+    .replace(/&amp;/g, '&');
+  const byUrl = new Map<string, PinterestCandidate>();
+  // A mídia do próprio pin compartilha o hash do og:image/og:video; os pins
+  // relacionados da página têm hashes diferentes e não podem ganhar.
+  const ogUrls = extractGenericMediaFromHtml(decoded, 'https://www.pinterest.com/').map(
+    (c) => c.mediaUrl
+  );
+  const stemOf = (u: string) => {
+    const name = u.toLowerCase().split('?')[0].split('/').pop() || '';
+    return name.replace(/\.[a-z0-9]+$/, '');
+  };
+  const ogStems = new Set(ogUrls.map(stemOf).filter(Boolean));
+  const add = (raw: string) => {
+    const mediaUrl = decodeHtmlAndJsonUrl(raw).split('"')[0].trim();
+    if (!/^https:\/\//i.test(mediaUrl)) return;
+    let host = '';
+    try {
+      host = new URL(mediaUrl).hostname.toLowerCase();
+    } catch {
+      return;
+    }
+    if (!/(^|\.)pinimg\.com$/.test(host)) return;
+    const lower = mediaUrl.toLowerCase().split('?')[0];
+    let kind: PinterestCandidate['kind'] | null = null;
+    let score = 0;
+    if (/\.(mp4|mov|webm|m3u8)$/.test(lower)) {
+      kind = 'video';
+      score = 1000;
+      const resMatch = lower.match(/(\d{3,4})x(\d{3,4})/);
+      if (resMatch) score += Math.min(400, Number(resMatch[2]) / 4);
+      if (/expmp4|720p|hls/.test(lower)) score += 60;
+    } else if (/\.gif$/.test(lower)) {
+      kind = 'gif';
+      score = 800;
+      if (/\/originals\//.test(lower)) score += 120;
+    } else if (/\.(jpe?g|png|webp)$/.test(lower)) {
+      kind = 'image';
+      score = 400;
+      if (/\/originals\//.test(lower)) score += 200;
+      const sizeMatch = lower.match(/\/(\d{2,4})x\//);
+      if (sizeMatch) score += Math.min(150, Number(sizeMatch[1]) / 8);
+    }
+    if (!kind) return;
+    if (ogStems.has(stemOf(mediaUrl))) score += 600;
+    const prev = byUrl.get(mediaUrl);
+    if (!prev || score > prev.score) byUrl.set(mediaUrl, { mediaUrl, kind, score });
+  };
+
+  for (const ogUrl of ogUrls) add(ogUrl);
+  for (const m of decoded.matchAll(/https:\/\/[a-z0-9.-]*pinimg\.com\/[^\s"'<>\\]+/gi)) {
+    add(m[0]);
+  }
+  return Array.from(byUrl.values()).sort((a, b) => b.score - a.score);
+}
+
+async function downloadPinterestPhotoMedia(
+  url: URL,
+  maxBytes: number,
+  externalSignal?: AbortSignal
+): Promise<DownloadedMedia> {
+  const { finalUrl, html } = await fetchPinterestPinHtml(url, externalSignal);
+  const candidates = html ? extractPinterestCandidates(html) : [];
+
+  for (const cand of candidates.slice(0, 8)) {
+    throwIfAborted(externalSignal);
+    let saved: { filePath: string; contentType: string } | null = null;
+    try {
+      if (cand.kind === 'video') {
+        saved = isHlsPlaylistUrl(cand.mediaUrl)
+          ? await downloadHlsToMp4(cand.mediaUrl, 'pinterest', externalSignal)
+          : await streamMediaToFile(cand.mediaUrl, '.mp4', maxBytes, 'pinterest', undefined, externalSignal);
+        const verified = await verifyDownloadedMediaWithFfprobe(saved.filePath, externalSignal);
+        if (!verified.playable) {
+          safeUnlink(saved.filePath);
+          continue;
+        }
+        return {
+          filePath: saved.filePath,
+          platform: 'pinterest',
+          mimeType: saved.contentType,
+          isVideo: true,
+          probed: {
+            isAnimated: verified.hasAnimation,
+            hasAudio: verified.hasAudio,
+            durationSec: verified.durationSec,
+            videoCodec: verified.videoCodec,
+          },
+        };
+      }
+      // Imagem/GIF: baixa direto (streamMediaToFile recusa image/*, é do modo áudio)
+      ensureTmpDir();
+      const safeMedia = (await assertSafePublicHttpsUrl(cand.mediaUrl)).toString();
+      const ext = cand.kind === 'gif' ? '.gif' : path.extname(new URL(safeMedia).pathname).toLowerCase() || '.jpg';
+      const outPath = resolveSafeTempPath(
+        TMP_DIR,
+        `pin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${ext}`
+      );
+      const { signal, cleanup } = combineAbortSignals(externalSignal, DOWNLOAD_TIMEOUT_MS);
+      try {
+        const res = await fetch(safeMedia, {
+          signal,
+          redirect: 'follow',
+          keepalive: false,
+          headers: { 'User-Agent': CHROME_UA, Accept: '*/*', Referer: 'https://www.pinterest.com/' },
+        });
+        if (!res.ok || !res.body) continue;
+        const contentLength = Number(res.headers.get('content-length') || 0);
+        if (contentLength > maxBytes) {
+          await res.body.cancel().catch(() => {});
+          continue;
+        }
+        let total = 0;
+        const bodyStream = Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream);
+        bodyStream.on('data', (chunk: Buffer) => {
+          total += chunk.byteLength;
+          if (total > maxBytes) bodyStream.destroy(new Error('Mídia do Pinterest excedeu o limite.'));
+        });
+        await pipeline(bodyStream, fs.createWriteStream(outPath));
+        if (total === 0) {
+          safeUnlink(outPath);
+          continue;
+        }
+      } catch (err) {
+        safeUnlink(outPath);
+        if (externalSignal?.aborted) throw err;
+        continue;
+      } finally {
+        cleanup();
+      }
+      // Assinatura de verdade (JPEG/PNG/WebP/GIF), igual ao envio do aparelho.
+      const validated = await validateUploadedPhotoFile(outPath, `pin${ext}`, '').catch(() => null);
+      if (!validated || validated.isVideo) {
+        safeUnlink(outPath);
+        continue;
+      }
+      return {
+        filePath: outPath,
+        platform: 'pinterest',
+        mimeType: validated.mimeType,
+        isVideo: false,
+      };
+    } catch (err) {
+      safeUnlink(saved?.filePath);
+      if (externalSignal?.aborted) throw err;
+    }
+  }
+
+  // Reserva: yt-dlp entende pin de vídeo.
+  const yt = await resolveViaYtDlp(finalUrl, 'pinterest', Math.round(maxBytes / (1024 * 1024)), externalSignal, false);
+  if (yt) return yt;
+  throw new Error('Não foi possível baixar a foto ou GIF desse pin do Pinterest. Tente outro link.');
+}
+
 // ==========================================
 // Main Unified Entry Point
 // ==========================================
@@ -3112,10 +3337,11 @@ export async function downloadSocialMedia(
   requireVideo = true,
   externalSignal?: AbortSignal,
   redirectDepth = 0,
-  requireAudio = false
+  requireAudio = false,
+  photoMode = false
 ): Promise<DownloadedMedia> {
   throwIfAborted(externalSignal);
-  const check = validateSocialMediaUrl(rawUrl);
+  const check = validateSocialMediaUrl(rawUrl, { allowPinterest: photoMode });
   if (!check.valid) {
     throw new Error(check.reason);
   }
@@ -3125,6 +3351,9 @@ export async function downloadSocialMedia(
   const safeMaxMb = Math.max(5, Math.min(100, Number(maxDownloadMb) || 50));
   const maxBytes = safeMaxMb * 1024 * 1024;
   const { url, platform } = check;
+  if (platform === 'pinterest') {
+    return downloadPinterestPhotoMedia(url, maxBytes, externalSignal);
+  }
   let sawSilentVideo = false;
   let sawRejectedNonVideo = false;
 
@@ -3242,7 +3471,8 @@ export async function downloadSocialMedia(
           mustRequireVideo,
           externalSignal,
           redirectDepth + 1,
-          requireAudio
+          requireAudio,
+          photoMode
         );
       }
     }

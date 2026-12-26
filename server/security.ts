@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-export type SupportedPlatform = 'instagram' | 'tiktok' | 'x' | 'web';
+export type SupportedPlatform = 'instagram' | 'tiktok' | 'x' | 'pinterest' | 'web';
 
 const PLATFORM_DOMAINS: Record<Exclude<SupportedPlatform, 'web'>, string[]> = {
   instagram: [
@@ -30,6 +30,7 @@ const PLATFORM_DOMAINS: Record<Exclude<SupportedPlatform, 'web'>, string[]> = {
     'tiktokcdn-us.com',
     'tiktokv.com',
   ],
+  pinterest: ['pinterest.com', 'pin.it'],
   x: [
     'x.com',
     'twitter.com',
@@ -52,6 +53,10 @@ function matchesDomain(host: string, baseDomain: string): boolean {
 
 export function classifyPlatformHost(hostname: string): SupportedPlatform {
   const host = hostname.toLowerCase();
+  // Pinterest tem domínios por país (pinterest.com.br, pinterest.co.uk...)
+  if (host === 'pin.it' || /(^|\.)pinterest\.[a-z]{2,}(\.[a-z]{2})?$/.test(host)) {
+    return 'pinterest';
+  }
   for (const [platform, domains] of Object.entries(PLATFORM_DOMAINS) as [
     Exclude<SupportedPlatform, 'web'>,
     string[],
@@ -124,7 +129,8 @@ export function normalizeSocialUrlCandidate(rawInput: string): string {
 }
 
 export function validateSocialMediaUrl(
-  rawUrl: string
+  rawUrl: string,
+  opts?: { allowPinterest?: boolean }
 ): { valid: true; url: URL; platform: SupportedPlatform } | { valid: false; reason: string } {
   const candidate = normalizeSocialUrlCandidate(rawUrl);
   let parsed: URL;
@@ -150,10 +156,13 @@ export function validateSocialMediaUrl(
   }
 
   const platform = classifyPlatformHost(host);
-  if (platform === 'web') {
+  // Pinterest só entra no modo foto; áudio/grupo continuam TikTok/Instagram/X.
+  if (platform === 'web' || (platform === 'pinterest' && !opts?.allowPinterest)) {
     return {
       valid: false,
-      reason: 'Esse link não é aceito. Só pode link do TikTok, Instagram ou X.',
+      reason: opts?.allowPinterest
+        ? 'Esse link não é aceito. Só pode link do TikTok, Instagram, X ou Pinterest.'
+        : 'Esse link não é aceito. Só pode link do TikTok, Instagram ou X.',
     };
   }
   parsed.protocol = 'https:';
