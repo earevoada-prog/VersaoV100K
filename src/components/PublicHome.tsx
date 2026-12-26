@@ -949,7 +949,7 @@ export function PublicHome({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#25D366]/60 bg-[#25D366]/15 px-3 py-1 text-[11.5px] font-bold text-[#7bf0a8] shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#25D366]/25"
               >
-                📢 {accessState === 'granted' && isPhotoMode ? publicState.photoChannelName || 'Figurinhas Aleatórias' : 'Canal de figurinhas'}{' '}
+                📢 {accessState === 'granted' && isPhotoMode ? publicState.photoChannelName || 'Figurinhas Aleatórias' : 'Figurinhas com áudio'}{' '}
                 <span className="font-black">›</span>
               </a>
             </div>
