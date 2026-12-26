@@ -427,9 +427,10 @@ export async function validateUploadedMediaFile(
   throw new Error('Não foi possível ler esse arquivo como vídeo válido. Envie apenas vídeos.');
 }
 
-// Validação do envio de foto do aparelho (modo foto): só imagem de verdade
-// pela assinatura do arquivo (JPEG/PNG/WebP/GIF/HEIC/AVIF), nada de SVG,
-// executável ou documento disfarçado. A decodificação final é do ffmpeg.
+// Validação do envio do aparelho no modo foto: imagem de verdade pela
+// assinatura do arquivo (JPEG/PNG/WebP/GIF/HEIC/AVIF) ou vídeo de verdade
+// (vira figurinha animada sem áudio de até 5s). Nada de SVG, executável ou
+// documento disfarçado. A decodificação final é do ffmpeg.
 export async function validateUploadedPhotoFile(
   filePath: string,
   originalName: string,
@@ -453,10 +454,17 @@ export async function validateUploadedPhotoFile(
 
   if (
     mime.startsWith('audio/') ||
-    mime.startsWith('video/') ||
-    /\.(?:mp3|wav|ogg|aac|flac|m4a|opus|pdf|zip|rar|7z|exe|apk|sh|js|ts|html?|json|xml|svg|mp4|mov|webm|mkv|avi|m4v|3gp|3g2|mpeg|mpg|flv|wmv|ogv|ts|m2ts)$/.test(lowerExt)
+    /\.(?:mp3|wav|ogg|aac|flac|m4a|opus|pdf|zip|rar|7z|exe|apk|sh|js|ts|html?|json|xml|svg)$/.test(lowerExt)
   ) {
-    throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+    throw new Error('No modo foto, envie uma foto, GIF ou vídeo do aparelho.');
+  }
+  // Vídeo no modo foto: mesma validação rigorosa do modo áudio (assinatura +
+  // ffprobe, sem imagem disfarçada); o áudio é descartado na conversão.
+  if (
+    mime.startsWith('video/') ||
+    /\.(?:mp4|mov|webm|mkv|avi|m4v|3gp|3g2|mpeg|mpg|flv|wmv|ogv|ts|m2ts)$/.test(lowerExt)
+  ) {
+    return validateUploadedMediaFile(filePath, originalName, declaredMime);
   }
   if (bytesRead >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
     return { mimeType: 'image/jpeg', isVideo: false, ext: '.jpg' };
@@ -483,5 +491,5 @@ export async function validateUploadedPhotoFile(
       return { mimeType: 'image/heic', isVideo: false, ext: '.heic' };
     }
   }
-  throw new Error('Não foi possível ler esse arquivo como foto válida. Envie JPG, PNG ou WebP.');
+  throw new Error('Não foi possível ler esse arquivo como foto, GIF ou vídeo válido.');
 }

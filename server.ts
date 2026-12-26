@@ -310,7 +310,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
       const mode = req.body?.mode === 'foto' ? 'foto' : 'audio';
       if (!uploadedFile) {
         res.status(400).json({
-          error: mode === 'foto' ? 'Selecione uma foto do seu aparelho.' : 'Selecione um vídeo do seu aparelho.',
+          error: mode === 'foto' ? 'Selecione uma foto, GIF ou vídeo do seu aparelho.' : 'Selecione um vídeo do seu aparelho.',
         });
         return;
       }
@@ -333,8 +333,8 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         ]);
 
         if (mode === 'foto') {
-          if (validated.isVideo || !validated.mimeType.startsWith('image/')) {
-            throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+          if (!validated.isVideo && !validated.mimeType.startsWith('image/')) {
+            throw new Error('No modo foto, envie uma foto, GIF ou vídeo do aparelho.');
           }
         } else if (!validated.isVideo || validated.mimeType.startsWith('image/')) {
           throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');

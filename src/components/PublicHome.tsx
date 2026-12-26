@@ -101,8 +101,10 @@ function validateClientPhotoFile(file: File): { valid: true } | { valid: false; 
   const name = (file.name || '').toLowerCase();
   const mime = (file.type || '').toLowerCase();
   if (mime.startsWith('image/') && !mime.includes('svg')) return { valid: true };
+  if (mime.startsWith('video/')) return { valid: true };
   if (ALLOWED_PHOTO_EXT_RE.test(name)) return { valid: true };
-  return { valid: false, reason: 'No modo foto, escolha uma foto (JPG, PNG ou WebP).' };
+  if (ALLOWED_VIDEO_EXT_RE.test(name)) return { valid: true };
+  return { valid: false, reason: 'No modo foto, escolha uma foto, GIF ou vídeo.' };
 }
 
 function validateClientMediaFile(file: File): { valid: true } | { valid: false; reason: string } {
@@ -714,7 +716,7 @@ export function PublicHome({
 
     if (inputMode === 'file') {
       if (!selectedFile) {
-        setSubmitError(isPhotoMode ? 'Escolha uma foto do seu aparelho primeiro.' : 'Escolha um vídeo do seu aparelho primeiro.');
+        setSubmitError(isPhotoMode ? 'Escolha uma foto, GIF ou vídeo do seu aparelho primeiro.' : 'Escolha um vídeo do seu aparelho primeiro.');
         fileInputRef.current?.click();
         return;
       }
@@ -1149,7 +1151,7 @@ export function PublicHome({
                         }
                       }
                     }}
-                    placeholder={isPhotoMode ? 'Cole o link da foto aqui...' : 'Cole o link do vídeo aqui...'}
+                    placeholder={isPhotoMode ? 'Cole o link da foto, GIF ou vídeo...' : 'Cole o link do vídeo aqui...'}
                     className="flex-1 min-w-0 py-2 text-base sm:text-sm bg-transparent text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
                   />
                   <div className="flex items-center gap-1 shrink-0">
@@ -1195,7 +1197,7 @@ export function PublicHome({
                   type="file"
                   accept={
                     isPhotoMode
-                      ? 'image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif'
+                      ? 'image/*,video/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif,.mp4,.mov,.webm,.mkv,.avi,.m4v,.3gp,.3g2,.mpeg,.mpg,.flv,.wmv,.ogv,.ts,.m2ts'
                       : 'video/*,.mp4,.mov,.webm,.mkv,.avi,.m4v,.3gp,.3g2,.mpeg,.mpg,.flv,.wmv,.ogv,.ts,.m2ts'
                   }
                   onChange={handleFileChange}
@@ -1223,11 +1225,11 @@ export function PublicHome({
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-zinc-100 truncate">
-                        {isPhotoMode ? 'Escolher foto do aparelho' : 'Escolher vídeo do aparelho'}
+                        {isPhotoMode ? 'Escolher foto, GIF ou vídeo' : 'Escolher vídeo do aparelho'}
                       </p>
                       <p className="text-xs text-zinc-400 mt-0.5 truncate">
                         {isPhotoMode
-                          ? 'Apenas fotos (JPG, PNG, WebP...) · até 50 MB'
+                          ? 'Foto, GIF ou vídeo até 5s, sem áudio · até 50 MB'
                           : 'Apenas vídeos (MP4, MOV, WebM...) · até 50 MB'}
                       </p>
                     </div>

@@ -181,7 +181,7 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
                                 {entry.kind === 'grupo'
                                   ? 'Pedido pelo grupo'
                                   : entry.type === 'foto'
-                                    ? 'Foto enviada pelo aparelho'
+                                    ? 'Foto/GIF/vídeo enviado pelo aparelho'
                                     : 'Vídeo enviado pelo aparelho'}
                               </span>
                             )}

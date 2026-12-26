@@ -1152,8 +1152,50 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
   );
 }
 
-// Figurinha de foto (estática, sem áudio): aceita foto do aparelho ou um
-// quadro de vídeo baixado por link. Sai WebP 512x512 abaixo do teto.
+// Figurinha do modo foto (sem áudio): foto estática continua estática;
+// GIF animado, WebP/APNG animado e vídeo (aparelho ou link) viram figurinha
+// animada de até 5 segundos. Sai WebP 512x512 abaixo do teto de 495 KB.
+async function probePhotoModeInput(
+  inputPath: string,
+  signal?: AbortSignal
+): Promise<{ isAnimated: boolean; durationSec: number }> {
+  const info = await runFfprobeJson(inputPath, false, signal);
+  const streams = info?.streams || [];
+  const video = streams.find((st) => st.codec_type === 'video' && st.disposition?.attached_pic !== 1);
+  const codec = (video?.codec_name || '').toLowerCase();
+  const fmt = (info?.format?.format_name || '').toLowerCase();
+  const durationSec = Math.max(0, Number(info?.format?.duration || video?.duration || 0));
+  const frames = Number(video?.nb_frames || 0);
+
+  let webpAnimated = false;
+  if (isWebpFile(inputPath)) {
+    try {
+      const fd = fs.openSync(inputPath, 'r');
+      const head = Buffer.alloc(64 * 1024);
+      const read = fs.readSync(fd, head, 0, head.length, 0);
+      fs.closeSync(fd);
+      webpAnimated = head.subarray(0, read).includes(Buffer.from('ANIM'));
+    } catch {
+      webpAnimated = false;
+    }
+  }
+
+  const staticImageCodecs = new Set(['png', 'mjpeg', 'bmp', 'tiff']);
+  let isAnimated = false;
+  if (webpAnimated || codec === 'apng') {
+    isAnimated = frames !== 1;
+  } else if (isGifFile(inputPath) || codec === 'gif' || fmt === 'gif') {
+    // ffprobe nem sempre conta os quadros do GIF; se for GIF de um quadro só,
+    // o encode animado sai estático e o resultado é reportado como estático.
+    isAnimated = frames !== 1;
+  } else if (video && !staticImageCodecs.has(codec) && codec !== 'webp') {
+    // Vídeo de verdade (link ou aparelho). HEIC/AVIF estático tem duração 0
+    // e 1 quadro, então cai no caminho estático.
+    isAnimated = durationSec > 0.1 || frames > 1;
+  }
+  return { isAnimated, durationSec };
+}
+
 export async function buildPhotoSticker(opts: {
   inputPath: string;
   framing: StickerFraming;
@@ -1174,17 +1216,53 @@ export async function buildPhotoSticker(opts: {
       }
       const targetMaxBytes =
         Math.max(80, Math.min(495, opts.optimization.targetMaxKb || 495)) * 1024;
+      // Reserva para o EXIF do pacote, para o arquivo final nunca passar do teto.
+      const rawMaxBytes = Math.max(64 * 1024, targetMaxBytes - 1024);
       const outWebpPath = path.join(
         TMP_DIR,
         `foto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.webp`
       );
       const threads = getSafeFfmpegThreads();
+      const probeStart = Date.now();
+      const probe = await probePhotoModeInput(opts.inputPath, signal);
+      const probeMs = Date.now() - probeStart;
       try {
-        let buffer: Buffer | null = null;
-        // Qualidade descendo até caber; seek 0.5s pega quadro já aberto do
-        // vídeo e cai para o início se o vídeo for curto ou for foto.
-        outer: for (const seekSec of [0.5, 0]) {
-          for (const quality of [90, 78, 64, 48, 32]) {
+        if (probe.isAnimated) {
+          const duration = Math.min(5, Math.max(0.5, probe.durationSec || 5));
+          // Começa na qualidade boa e desce em passos largos até caber,
+          // igual à regra do áudio, sem travar a fila com passinhos.
+          const ladder: Array<{ fps: number; quality: number; innerSize: number; duration: number }> =
+            duration <= 2
+              ? [
+                  { fps: 15, quality: 84, innerSize: 512, duration },
+                  { fps: 15, quality: 72, innerSize: 512, duration },
+                  { fps: 12, quality: 60, innerSize: 512, duration },
+                  { fps: 10, quality: 48, innerSize: 512, duration },
+                  { fps: 8, quality: 36, innerSize: 448, duration },
+                  { fps: 6, quality: 28, innerSize: 384, duration },
+                ]
+              : duration <= 3.5
+                ? [
+                    { fps: 15, quality: 80, innerSize: 512, duration },
+                    { fps: 12, quality: 68, innerSize: 512, duration },
+                    { fps: 12, quality: 56, innerSize: 512, duration },
+                    { fps: 10, quality: 44, innerSize: 512, duration },
+                    { fps: 8, quality: 34, innerSize: 448, duration },
+                    { fps: 6, quality: 26, innerSize: 384, duration },
+                  ]
+                : [
+                    { fps: 12, quality: 76, innerSize: 512, duration },
+                    { fps: 12, quality: 64, innerSize: 512, duration },
+                    { fps: 10, quality: 52, innerSize: 512, duration },
+                    { fps: 10, quality: 40, innerSize: 512, duration },
+                    { fps: 8, quality: 32, innerSize: 448, duration },
+                    { fps: 6, quality: 26, innerSize: 384, duration },
+                    { fps: 5, quality: 20, innerSize: 352, duration: Math.min(duration, 4) },
+                  ];
+
+          let best: Buffer | null = null;
+          let bestDuration = duration;
+          for (const pass of ladder) {
             throwIfAborted(signal);
             try {
               await execFileAsync(
@@ -1193,50 +1271,137 @@ export async function buildPhotoSticker(opts: {
                   '-hide_banner',
                   '-loglevel',
                   'error',
-                  ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
                   '-i',
                   opts.inputPath,
                   '-map',
                   '0:v:0',
-                  '-frames:v',
-                  '1',
+                  '-t',
+                  pass.duration.toFixed(2),
                   '-vf',
-                  buildSquareFilter(opts.framing, null, 512),
+                  buildSquareFilter(opts.framing, pass.fps, pass.innerSize),
                   '-an',
                   '-sn',
                   '-dn',
                   '-vcodec',
-                  'libwebp',
-                  '-lossless',
+                  'libwebp_anim',
+                  '-loop',
                   '0',
+                  '-preset',
+                  'none',
                   '-compression_level',
-                  '6',
+                  '4',
                   '-q:v',
-                  String(quality),
+                  String(pass.quality),
                   '-threads',
                   threads,
                   '-y',
                   outWebpPath,
                 ],
-                { timeout: 30000, signal }
+                { timeout: 60000, signal }
               );
             } catch (err) {
               if (signal?.aborted) throw err;
               continue;
             }
             if (!fs.existsSync(outWebpPath) || fs.statSync(outWebpPath).size === 0) continue;
-            buffer = fs.readFileSync(outWebpPath);
-            if (buffer.length <= targetMaxBytes) break outer;
+            const candidate = fs.readFileSync(outWebpPath);
+            if (!best || candidate.length < best.length) {
+              best = candidate;
+              bestDuration = pass.duration;
+            }
+            if (candidate.length <= rawMaxBytes) {
+              best = candidate;
+              bestDuration = pass.duration;
+              break;
+            }
           }
+          if (!best || best.length === 0) {
+            throw new Error('Não foi possível ler esse GIF/vídeo. Envie outro arquivo ou link.');
+          }
+          if (best.length > rawMaxBytes) {
+            throw new Error(
+              'Esse GIF/vídeo ficou grande demais para virar figurinha. Envie um trecho mais curto.'
+            );
+          }
+          const finalBuffer = injectWhatsAppExif(best, opts.packName, opts.packAuthor);
+          if (finalBuffer.length > targetMaxBytes) {
+            throw new Error(
+              'Esse GIF/vídeo ficou grande demais para virar figurinha. Envie um trecho mais curto.'
+            );
+          }
+          const actuallyAnimated =
+            finalBuffer.includes(Buffer.from('ANIM')) || finalBuffer.includes(Buffer.from('ANMF'));
+          const processMs = Date.now() - startedAt;
+          return {
+            webpBuffer: finalBuffer,
+            audioBuffer: null,
+            isAnimated: actuallyAnimated,
+            hasAudio: false,
+            durationSec: actuallyAnimated ? Number(bestDuration.toFixed(2)) : 0,
+            webpBytes: finalBuffer.length,
+            audioBytes: 0,
+            processMs,
+            framing: opts.framing,
+            stages: { probeMs, encodeMs: processMs, exifMs: 0, totalMs: processMs },
+          };
+        }
+
+        let buffer: Buffer | null = null;
+        // Foto estática: qualidade descendo até caber. Sem seek: vídeo não
+        // cai mais aqui (vira animado acima), então é foto de verdade.
+        for (const quality of [90, 78, 64, 48, 32]) {
+          throwIfAborted(signal);
+          try {
+            await execFileAsync(
+              'ffmpeg',
+              [
+                '-hide_banner',
+                '-loglevel',
+                'error',
+                '-i',
+                opts.inputPath,
+                '-map',
+                '0:v:0',
+                '-frames:v',
+                '1',
+                '-vf',
+                buildSquareFilter(opts.framing, null, 512),
+                '-an',
+                '-sn',
+                '-dn',
+                '-vcodec',
+                'libwebp',
+                '-lossless',
+                '0',
+                '-compression_level',
+                '6',
+                '-q:v',
+                String(quality),
+                '-threads',
+                threads,
+                '-y',
+                outWebpPath,
+              ],
+              { timeout: 30000, signal }
+            );
+          } catch (err) {
+            if (signal?.aborted) throw err;
+            continue;
+          }
+          if (!fs.existsSync(outWebpPath) || fs.statSync(outWebpPath).size === 0) continue;
+          buffer = fs.readFileSync(outWebpPath);
+          if (buffer.length <= rawMaxBytes) break;
         }
         if (!buffer || buffer.length === 0) {
           throw new Error('Não foi possível ler essa foto. Envie outra foto ou link.');
         }
-        if (buffer.length > targetMaxBytes) {
+        if (buffer.length > rawMaxBytes) {
           throw new Error('Essa foto ficou grande demais para virar figurinha. Envie outra.');
         }
-        const withExif = injectWhatsAppExif(buffer, opts.packName, opts.packAuthor);
-        const finalBuffer = withExif.length <= targetMaxBytes + 1024 ? withExif : buffer;
+        const finalBuffer = injectWhatsAppExif(buffer, opts.packName, opts.packAuthor);
+        if (finalBuffer.length > targetMaxBytes) {
+          throw new Error('Essa foto ficou grande demais para virar figurinha. Envie outra.');
+        }
         const processMs = Date.now() - startedAt;
         return {
           webpBuffer: finalBuffer,
@@ -1248,7 +1413,7 @@ export async function buildPhotoSticker(opts: {
           audioBytes: 0,
           processMs,
           framing: opts.framing,
-          stages: { probeMs: 0, encodeMs: processMs, exifMs: 0, totalMs: processMs },
+          stages: { probeMs, encodeMs: processMs, exifMs: 0, totalMs: processMs },
         };
       } finally {
         if (fs.existsSync(outWebpPath)) {

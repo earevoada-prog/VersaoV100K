@@ -6611,8 +6611,8 @@ class WhatsAppBotManager extends EventEmitter {
     personPhone?: string;
   }): PublicWebJobStatus {
     if (params.mode === 'foto') {
-      if (params.isVideo || !(params.mimeType || '').toLowerCase().startsWith('image/')) {
-        throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+      if (!params.isVideo && !(params.mimeType || '').toLowerCase().startsWith('image/')) {
+        throw new Error('No modo foto, envie uma foto, GIF ou vídeo do aparelho.');
       }
     } else if (!params.isVideo || (params.mimeType || '').toLowerCase().startsWith('image/')) {
       throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
@@ -6963,8 +6963,8 @@ class WhatsAppBotManager extends EventEmitter {
         probedInfo = downloaded.probed;
       } else if (job.localFilePath) {
         if (isPhoto) {
-          if (job.localIsVideo || !(job.localMimeType || '').toLowerCase().startsWith('image/')) {
-            throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+          if (!job.localIsVideo && !(job.localMimeType || '').toLowerCase().startsWith('image/')) {
+            throw new Error('No modo foto, envie uma foto, GIF ou vídeo do aparelho.');
           }
         } else if (!job.localIsVideo || (job.localMimeType && job.localMimeType.toLowerCase().startsWith('image/'))) {
           throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
