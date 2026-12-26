@@ -1080,6 +1080,7 @@ export function PublicHome({
               </button>
               <span className={`text-xs font-semibold ${isPhotoMode ? 'text-white' : 'text-zinc-400'}`}>
                
+              Foto
               </span>
             </div>
 
