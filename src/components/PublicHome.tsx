@@ -1061,7 +1061,7 @@ export function PublicHome({
                 role="switch"
                 aria-checked={isPhotoMode}
                 aria-label="Alternar entre figurinha com áudio e com foto"
-                onClick={() => { return;
+                onClick={() => {
                   setStickerMode(isPhotoMode ? 'audio' : 'foto');
                   setSelectedFile(null);
                   if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1079,7 +1079,7 @@ export function PublicHome({
                 />
               </button>
               <span className={`text-xs font-semibold ${isPhotoMode ? 'text-white' : 'text-zinc-400'}`}>
-                Foto <span className="text-[10px] text-amber-400">EM BREVE</span>
+               
               </span>
             </div>
 
