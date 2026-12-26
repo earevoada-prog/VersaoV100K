@@ -1107,6 +1107,7 @@ class WhatsAppBotManager extends EventEmitter {
     messages: number;
     pages: number;
   }> | null = null;
+  private photoChannelResolveRetryAt = 0;
   private requestQueue: InternalQueueJob[] = [];
   private activeWorkers = 0;
   private recentMessages = new Map<string, proto.IMessage>();
@@ -3762,9 +3763,9 @@ class WhatsAppBotManager extends EventEmitter {
   }> {
     if (!this.sock || this.state !== 'connected') throw new Error('Bot desconectado.');
     const cfg = configStore.get();
-    const jid = cfg.targetChannelJid;
-    if (!jid) throw new Error('Canal nao configurado.');
-    const inviteCode = (cfg.targetChannelInviteLink || '').split('/channel/')[1]?.split(/[/?#]/)[0];
+    if (!cfg.targetChannelJid && !cfg.photoChannelJid && !cfg.photoChannelInviteLink) {
+      throw new Error('Canal nao configurado.');
+    }
 
     // The Baileys newsletterFetchMessages helper sends a message_updates
     // query, which WhatsApp no longer answers (it times out). Channel posts
@@ -3828,13 +3829,84 @@ class WhatsAppBotManager extends EventEmitter {
       return { totalViews, messages, pages };
     };
 
-    try {
-      const byJid = await fetchAll('jid', jid);
-      if (byJid.messages > 0 || !inviteCode) return byJid;
-    } catch (err) {
-      if (!inviteCode) throw err;
+    const fetchOneChannel = async (jid: string | null, inviteLink: string) => {
+      const inviteCode = (inviteLink || '').split('/channel/')[1]?.split(/[/?#]/)[0];
+      if (jid) {
+        try {
+          const byJid = await fetchAll('jid', jid);
+          if (byJid.messages > 0 || !inviteCode) return byJid;
+        } catch (err) {
+          if (!inviteCode) throw err;
+        }
+      }
+      if (!inviteCode) throw new Error('Canal nao configurado.');
+      return fetchAll('invite', inviteCode);
+    };
+
+    // Canal de foto: se o JID ainda não foi resolvido, resolve pelo link
+    // como no job de foto (e guarda na config). Se não der, consulta as
+    // views pelo código do link mesmo, sem derrubar o contador.
+    let photoJid = cfg.photoChannelJid;
+    if (
+      !photoJid &&
+      cfg.photoChannelInviteLink &&
+      Date.now() >= this.photoChannelResolveRetryAt
+    ) {
+      try {
+        photoJid = await this.resolvePhotoChannelJid();
+      } catch (err) {
+        // Não martelar o WhatsApp nem o log a cada leitura de views:
+        // tenta resolver de novo só daqui a 10 minutos.
+        this.photoChannelResolveRetryAt = Date.now() + 10 * 60 * 1000;
+        this.addLog(
+          'warn',
+          `Views do canal de foto pelo link (JID não resolvido): ${(err as Error).message}`,
+          cfg.photoChannelName || 'Figurinhas Aleatórias'
+        );
+      }
     }
-    return fetchAll('invite', inviteCode);
+
+    // Contador soma os dois canais: áudio + foto. Sem contar o mesmo
+    // canal duas vezes se um dia os dois apontarem para o mesmo JID/link.
+    const channels = [
+      { label: 'áudio', jid: cfg.targetChannelJid, inviteLink: cfg.targetChannelInviteLink || '' },
+      { label: 'foto', jid: photoJid, inviteLink: cfg.photoChannelInviteLink || '' },
+    ].filter((c) => c.jid || c.inviteLink);
+    const uniqueChannels = channels.filter(
+      (c, i) =>
+        channels.findIndex(
+          (other) =>
+            (c.jid && other.jid === c.jid) ||
+            (!c.jid && !other.jid && other.inviteLink === c.inviteLink)
+        ) === i
+    );
+
+    const settled = await Promise.allSettled(
+      uniqueChannels.map((c) => fetchOneChannel(c.jid, c.inviteLink))
+    );
+    let totalViews = 0;
+    let messages = 0;
+    let pages = 0;
+    let succeeded = 0;
+    let firstError: Error | null = null;
+    settled.forEach((result, i) => {
+      if (result.status === 'fulfilled') {
+        succeeded += 1;
+        totalViews += result.value.totalViews;
+        messages += result.value.messages;
+        pages += result.value.pages;
+      } else {
+        const err =
+          result.reason instanceof Error ? result.reason : new Error(String(result.reason));
+        if (!firstError) firstError = err;
+        this.addLog(
+          'warn',
+          `Views do canal de ${uniqueChannels[i].label} não consultadas: ${err.message}`
+        );
+      }
+    });
+    if (succeeded === 0) throw firstError || new Error('Canal nao configurado.');
+    return { totalViews, messages, pages };
   }
 
   // Apaga uma publicacao do canal perto do horario informado (ADM).
