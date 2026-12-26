@@ -3709,7 +3709,7 @@ class WhatsAppBotManager extends EventEmitter {
   }
 
   async fetchChannelViews(): Promise<{ totalViews: number; messages: number; pages: number }> {
-    if (this.channelViewsCache && Date.now() - this.channelViewsCache.at < 5 * 60 * 1000) {
+    if (this.channelViewsCache && Date.now() - this.channelViewsCache.at < 30 * 1000) {
       return this.channelViewsCache.result;
     }
     if (this.channelViewsInFlight) return this.channelViewsInFlight;
