@@ -1229,41 +1229,45 @@ export async function buildPhotoSticker(opts: {
       try {
         if (probe.isAnimated) {
           const duration = Math.min(5, Math.max(0.5, probe.durationSec || 5));
-          // Começa na qualidade boa e desce em passos largos até caber,
-          // igual à regra do áudio, sem travar a fila com passinhos.
-          const ladder: Array<{ fps: number; quality: number; innerSize: number; duration: number }> =
+          // Qualidade extrema sem travar a fila: comeca no topo (fps alto +
+          // qualidade alta, compression_level 5 encolhe ~9% quase de graca) e,
+          // se passar do teto, salta direto para a qualidade calculada pela
+          // razao de tamanho (inclinacao tamanho x qualidade medida no conteudo),
+          // em vez de descer de passinho em passinho. Se couber sobrando
+          // orcamento, faz uma passada bonus/refino para encher os 495 KB.
+          // Tipico: 1-3 encodes; teto de 5 so em conteudo extremo.
+          interface PhotoPass {
+            fps: number;
+            quality: number;
+            innerSize: number;
+            duration: number;
+          }
+          const topPass: PhotoPass =
             duration <= 2
-              ? [
-                  { fps: 15, quality: 84, innerSize: 512, duration },
-                  { fps: 15, quality: 72, innerSize: 512, duration },
-                  { fps: 12, quality: 60, innerSize: 512, duration },
-                  { fps: 10, quality: 48, innerSize: 512, duration },
-                  { fps: 8, quality: 36, innerSize: 448, duration },
-                  { fps: 6, quality: 28, innerSize: 384, duration },
-                ]
+              ? { fps: 20, quality: 92, innerSize: 512, duration }
               : duration <= 3.5
-                ? [
-                    { fps: 15, quality: 80, innerSize: 512, duration },
-                    { fps: 12, quality: 68, innerSize: 512, duration },
-                    { fps: 12, quality: 56, innerSize: 512, duration },
-                    { fps: 10, quality: 44, innerSize: 512, duration },
-                    { fps: 8, quality: 34, innerSize: 448, duration },
-                    { fps: 6, quality: 26, innerSize: 384, duration },
-                  ]
-                : [
-                    { fps: 12, quality: 76, innerSize: 512, duration },
-                    { fps: 12, quality: 64, innerSize: 512, duration },
-                    { fps: 10, quality: 52, innerSize: 512, duration },
-                    { fps: 10, quality: 40, innerSize: 512, duration },
-                    { fps: 8, quality: 32, innerSize: 448, duration },
-                    { fps: 6, quality: 26, innerSize: 384, duration },
-                    { fps: 5, quality: 20, innerSize: 352, duration: Math.min(duration, 4) },
-                  ];
+                ? { fps: 18, quality: 90, innerSize: 512, duration }
+                : { fps: 15, quality: 88, innerSize: 512, duration };
+          const dropFps = (fps: number) => (fps > 15 ? 15 : fps > 12 ? 12 : fps > 10 ? 10 : fps > 8 ? 8 : 6);
+          // Quanto subir a qualidade para mirar ~92% do teto, pelo modelo acima.
+          const qualityGainFor = (size: number, maxGain: number) =>
+            Math.max(3, Math.min(maxGain, Math.round(Math.log((rawMaxBytes * 0.92) / size) / 0.06)));
 
-          let best: Buffer | null = null;
+          let pass: PhotoPass = { ...topPass };
+          let best: Buffer | null = null; // melhor candidato que coube
           let bestDuration = duration;
-          for (const pass of ladder) {
+          let smallest: Buffer | null = null; // menor candidato (para o erro final)
+          let overshootQuality: number | null = null; // menor qualidade que estourou
+          let encodeErrors = 0;
+          // Historico de encodes para estimar a inclinacao tamanho x qualidade
+          // deste conteudo (varia muito: ~0,03 em video comum, ~0,11 com ruido).
+          const history: Array<{ fps: number; quality: number; innerSize: number; size: number }> = [];
+          const logNormSize = (h: { fps: number; innerSize: number; size: number }) =>
+            Math.log(h.size) - Math.log(h.fps / 12) - 1.6 * Math.log(h.innerSize / 512);
+
+          for (let attempt = 0; attempt < 5; attempt++) {
             throwIfAborted(signal);
+            let candidate: Buffer | null = null;
             try {
               await execFileAsync(
                 'ffmpeg',
@@ -1289,7 +1293,7 @@ export async function buildPhotoSticker(opts: {
                   '-preset',
                   'none',
                   '-compression_level',
-                  '4',
+                  '5',
                   '-q:v',
                   String(pass.quality),
                   '-threads',
@@ -1299,24 +1303,112 @@ export async function buildPhotoSticker(opts: {
                 ],
                 { timeout: 60000, signal }
               );
+              if (fs.existsSync(outWebpPath) && fs.statSync(outWebpPath).size > 0) {
+                candidate = fs.readFileSync(outWebpPath);
+              }
             } catch (err) {
               if (signal?.aborted) throw err;
+              candidate = null;
+            }
+            const elapsedMs = Date.now() - startedAt;
+            console.log(
+              `[foto-animada] tentativa=${attempt + 1} fps=${pass.fps} q=${pass.quality} ` +
+                `inner=${pass.innerSize} bytes=${candidate?.length ?? 0} teto=${rawMaxBytes} ms=${elapsedMs}`
+            );
+
+            if (!candidate) {
+              if (best) break;
+              encodeErrors += 1;
+              if (encodeErrors >= 2) break;
+              pass = { fps: 10, quality: 48, innerSize: 448, duration };
               continue;
             }
-            if (!fs.existsSync(outWebpPath) || fs.statSync(outWebpPath).size === 0) continue;
-            const candidate = fs.readFileSync(outWebpPath);
-            if (!best || candidate.length < best.length) {
-              best = candidate;
-              bestDuration = pass.duration;
-            }
+            if (!smallest || candidate.length < smallest.length) smallest = candidate;
+            history.push({ fps: pass.fps, quality: pass.quality, innerSize: pass.innerSize, size: candidate.length });
+
             if (candidate.length <= rawMaxBytes) {
               best = candidate;
               bestDuration = pass.duration;
+              // Bonus/refino: coube sobrando orcamento e ainda ha tempo de
+              // fila sobrando -> uma passada mais forte para encher o teto.
+              // Se estourar, o candidato atual fica (sem passada extra).
+              const fillRatio = candidate.length / rawMaxBytes;
+              if (elapsedMs < 20000 && pass.quality < 96 && fillRatio < 0.72) {
+                const ceiling =
+                  overshootQuality !== null ? overshootQuality - 1 : 96;
+                const nextQuality = Math.min(
+                  ceiling,
+                  pass.quality + qualityGainFor(candidate.length, overshootQuality !== null ? 6 : 8)
+                );
+                if (nextQuality > pass.quality) {
+                  pass = { ...pass, quality: nextQuality };
+                  continue;
+                }
+              }
               break;
             }
+
+            // Estourou: se ja temos um que coube (bonus/refino que passou do
+            // ponto), fica com ele. Senao, salta direto ao ponto calculado.
+            if (best) break;
+            overshootQuality =
+              overshootQuality === null ? pass.quality : Math.min(overshootQuality, pass.quality);
+            if (attempt >= 4) break;
+            if (attempt === 3 || elapsedMs > 25000) {
+              // Ultimo recurso: garante caber mesmo em conteudo extremo,
+              // sem deixar a fila esperando mais encodes calculados.
+              pass = { fps: 6, quality: 26, innerSize: 384, duration };
+              continue;
+            }
+            // Inclinacao observada entre os dois ultimos encodes (secante);
+            // sem par utilizavel, usa 0,055 (conservador p/ video comum).
+            let slope = 0.055;
+            const prev = history[history.length - 2];
+            const last = history[history.length - 1];
+            if (prev && last && prev.quality !== last.quality) {
+              const observed =
+                (logNormSize(prev) - logNormSize(last)) / (prev.quality - last.quality);
+              if (Number.isFinite(observed) && observed > 0) {
+                slope = Math.max(0.025, Math.min(0.12, observed));
+              }
+            }
+            let ratio = candidate.length / (rawMaxBytes * 0.9);
+            let nextFps = pass.fps;
+            let nextInner = pass.innerSize;
+            if (ratio > 3 && pass.fps > 12) {
+              // Estouro grande: sacrifica fps ate 12 antes de esmagar a
+              // qualidade (12 fps continua fluido, como no modo audio).
+              nextFps = 12;
+              ratio *= nextFps / pass.fps; // tamanho cai ~proporcional ao fps
+            } else if (ratio > 1.8 && pass.fps > 8) {
+              nextFps = dropFps(pass.fps);
+              ratio *= nextFps / pass.fps;
+            }
+            if (attempt >= 2 && ratio > 1.4 && nextInner > 448) {
+              nextInner = 448;
+              ratio *= Math.pow(448 / 512, 1.6);
+            }
+            let qualityDrop = Math.max(4, Math.ceil(Math.log(ratio) / slope) + 1);
+            if (pass.quality - qualityDrop < 48 && nextFps > 10) {
+              // Nao deixa a qualidade despencar: perde fps primeiro.
+              ratio *= 10 / nextFps;
+              nextFps = 10;
+              qualityDrop = Math.max(4, Math.ceil(Math.log(ratio) / slope) + 1);
+            }
+            pass = {
+              fps: nextFps,
+              quality: Math.max(20, pass.quality - qualityDrop),
+              innerSize: nextInner,
+              duration,
+            };
           }
+          if (!best && smallest && smallest.length <= rawMaxBytes) best = smallest;
           if (!best || best.length === 0) {
-            throw new Error('Não foi possível ler esse GIF/vídeo. Envie outro arquivo ou link.');
+            throw new Error(
+              smallest
+                ? 'Esse GIF/vídeo ficou grande demais para virar figurinha. Envie um trecho mais curto.'
+                : 'Não foi possível ler esse GIF/vídeo. Envie outro arquivo ou link.'
+            );
           }
           if (best.length > rawMaxBytes) {
             throw new Error(
@@ -1349,7 +1441,7 @@ export async function buildPhotoSticker(opts: {
         let buffer: Buffer | null = null;
         // Foto estática: qualidade descendo até caber. Sem seek: vídeo não
         // cai mais aqui (vira animado acima), então é foto de verdade.
-        for (const quality of [90, 78, 64, 48, 32]) {
+        for (const quality of [96, 90, 80, 64, 48, 32]) {
           throwIfAborted(signal);
           try {
             await execFileAsync(
