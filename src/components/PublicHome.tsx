@@ -5,6 +5,7 @@ import {
   Clock,
   Eye,
   FileVideo,
+  Image as ImageIcon,
   Link2,
   Loader2,
   PauseCircle,
@@ -88,6 +89,22 @@ const ALLOWED_VIDEO_EXT_RE = /\.(?:mp4|mov|webm|mkv|avi|m4v|3gp|3g2|mpeg|mpg|flv
 const DISALLOWED_IMAGE_EXT_RE = /\.(?:gif|jpe?g|png|webp|heic|heif|avif|bmp|tiff?|ico|svg)$/i;
 const BLOCKED_OTHER_EXT_RE = /\.(?:mp3|wav|ogg|aac|flac|m4a|opus|pdf|zip|rar|7z|exe|apk|sh|js|html?|json|xml)$/i;
 
+const ALLOWED_PHOTO_EXT_RE = /\.(?:jpe?g|png|webp|gif|heic|heif|avif)$/i;
+
+function validateClientPhotoFile(file: File): { valid: true } | { valid: false; reason: string } {
+  if (file.size < 32) {
+    return { valid: false, reason: 'O arquivo selecionado está vazio ou corrompido.' };
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return { valid: false, reason: 'O arquivo ultrapassa o limite máximo de 50 MB.' };
+  }
+  const name = (file.name || '').toLowerCase();
+  const mime = (file.type || '').toLowerCase();
+  if (mime.startsWith('image/') && !mime.includes('svg')) return { valid: true };
+  if (ALLOWED_PHOTO_EXT_RE.test(name)) return { valid: true };
+  return { valid: false, reason: 'No modo foto, escolha uma foto (JPG, PNG ou WebP).' };
+}
+
 function validateClientMediaFile(file: File): { valid: true } | { valid: false; reason: string } {
   if (file.size < 32) {
     return { valid: false, reason: 'O arquivo selecionado está vazio ou corromido.' };
@@ -154,7 +171,7 @@ function formatCompactStatus(job: PublicWebJobStatus, destLabel = 'canal'): stri
         ? `Tentando novamente (${job.attempt}/${job.maxAttempts || 3}) — `
         : '';
     if (job.stage === 'downloading') return `${retryPrefix}Baixando vídeo em alta qualidade...`;
-    if (job.stage === 'encoding') return `${retryPrefix}Gerando figurinha com áudio...`;
+    if (job.stage === 'encoding') return `${retryPrefix}Gerando figurinha ${job.stickerType === 'foto' ? 'com foto' : 'com áudio'}...`;
     if (job.stage === 'sending') return `${retryPrefix}Enviando no ${destLabel}...`;
     return `${retryPrefix}Processando...`;
   }
@@ -321,10 +338,12 @@ export function PublicHome({
   onOpenAdmin,
 }: PublicHomeProps) {
   const [inputMode, setInputMode] = useState<'link' | 'file'>('link');
+  const [stickerMode, setStickerMode] = useState<'audio' | 'foto'>('audio');
+  const isPhotoMode = stickerMode === 'foto';
   const [url, setUrl] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const withAudio = true;
+  const withAudio = !isPhotoMode;
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -641,7 +660,7 @@ export function PublicHome({
       return;
     }
 
-    const check = validateClientMediaFile(file);
+    const check = isPhotoMode ? validateClientPhotoFile(file) : validateClientMediaFile(file);
     if (!check.valid) {
       setSelectedFile(null);
       setSubmitError(check.reason);
@@ -695,12 +714,12 @@ export function PublicHome({
 
     if (inputMode === 'file') {
       if (!selectedFile) {
-        setSubmitError('Escolha um vídeo do seu aparelho primeiro.');
+        setSubmitError(isPhotoMode ? 'Escolha uma foto do seu aparelho primeiro.' : 'Escolha um vídeo do seu aparelho primeiro.');
         fileInputRef.current?.click();
         return;
       }
 
-      const fileSig = `file:${selectedFile.name}|${selectedFile.size}|${selectedFile.lastModified}`;
+      const fileSig = `file:${stickerMode}:${selectedFile.name}|${selectedFile.size}|${selectedFile.lastModified}`;
       if (
         trackedJob &&
         (trackedJob.status === 'queued' || trackedJob.status === 'processing') &&
@@ -719,9 +738,15 @@ export function PublicHome({
       setSubmitting(true);
       setUploadProgress(1);
       try {
-        const res = await submitUploadedSticker(selectedFile, withAudio, undefined, (pct) => {
-          setUploadProgress(pct);
-        });
+        const res = await submitUploadedSticker(
+          selectedFile,
+          withAudio,
+          undefined,
+          (pct) => {
+            setUploadProgress(pct);
+          },
+          stickerMode
+        );
         recentSubmissionsRef.current.set(fileSig, Date.now() + 5 * 60 * 1000);
         trackedJobSignatureRef.current = fileSig;
         setTrackedJobId(res.job.id);
@@ -755,7 +780,7 @@ export function PublicHome({
       return;
     }
 
-    const linkSig = `link:${canonicalizeClientUrl(trimmedUrl)}`;
+    const linkSig = `link:${stickerMode}:${canonicalizeClientUrl(trimmedUrl)}`;
     if (
       trackedJob &&
       (trackedJob.status === 'queued' || trackedJob.status === 'processing') &&
@@ -776,6 +801,7 @@ export function PublicHome({
       const res = await submitPublicSticker({
         url: trimmedUrl,
         withAudio,
+        mode: stickerMode,
       });
       recentSubmissionsRef.current.set(linkSig, Date.now() + 5 * 60 * 1000);
       trackedJobSignatureRef.current = linkSig;
@@ -894,16 +920,23 @@ export function PublicHome({
           <div className="text-center space-y-3">
             <div>
               <a
-                href={publicState.channelInviteLink || 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O'}
+                href={
+                  accessState === 'granted' && isPhotoMode
+                    ? publicState.photoChannelInviteLink || 'https://whatsapp.com/channel/0029Vb9iXPlAu3aGx8Uo1H3v'
+                    : publicState.channelInviteLink || 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O'
+                }
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#25D366]/60 bg-[#25D366]/15 px-3 py-1 text-[11.5px] font-bold text-[#7bf0a8] shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-colors hover:bg-[#25D366]/25"
               >
-                📢 Canal de figurinhas <span className="font-black">›</span>
+                📢 {accessState === 'granted' && isPhotoMode ? publicState.photoChannelName || 'Figurinhas Aleatórias' : 'Canal de figurinhas'}{' '}
+                <span className="font-black">›</span>
               </a>
             </div>
             <h1 className="font-display text-[clamp(20px,6vw,30px)] font-bold tracking-tight text-white whitespace-nowrap [text-shadow:0_2px_14px_rgba(0,0,0,0.55)]">
-              {publicState.siteTitle || 'Crie figurinhas com áudio'}
+              {accessState === 'granted' && isPhotoMode
+                ? 'Crie figurinhas com foto'
+                : publicState.siteTitle || 'Crie figurinhas com áudio'}
             </h1>
             {accessState === 'granted' ? null : publicState.groupInviteLink ? (
               <p className="pt-0.5 text-xs sm:text-sm font-medium text-zinc-200 leading-relaxed">
@@ -1016,6 +1049,38 @@ export function PublicHome({
                 </div>
               </div>
             )}
+            {/* Interruptor Áudio/Foto (estilo modo escuro), só para liberado */}
+            <div className="flex items-center justify-center gap-3 pt-0.5">
+              <span className={`text-xs font-semibold ${isPhotoMode ? 'text-zinc-400' : 'text-white'}`}>
+                Áudio
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isPhotoMode}
+                aria-label="Alternar entre figurinha com áudio e com foto"
+                onClick={() => {
+                  setStickerMode(isPhotoMode ? 'audio' : 'foto');
+                  setSelectedFile(null);
+                  if (fileInputRef.current) fileInputRef.current.value = '';
+                  setSubmitError(null);
+                  setPasteNotice(null);
+                }}
+                className={`relative w-14 h-8 rounded-full transition-colors shrink-0 cursor-pointer ${
+                  isPhotoMode ? 'bg-blue-600' : 'bg-zinc-700'
+                }`}
+              >
+                <span
+                  className={`absolute top-1 w-6 h-6 rounded-full bg-white shadow transition-all ${
+                    isPhotoMode ? 'left-7' : 'left-1'
+                  }`}
+                />
+              </button>
+              <span className={`text-xs font-semibold ${isPhotoMode ? 'text-white' : 'text-zinc-400'}`}>
+                Foto
+              </span>
+            </div>
+
             {/* Source Mode Switcher: Link vs Device Storage */}
             <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#09090B] border border-zinc-800/90">
               <button
@@ -1065,7 +1130,7 @@ export function PublicHome({
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    aria-label="Link do vídeo"
+                    aria-label={isPhotoMode ? 'Link da foto' : 'Link do vídeo'}
                     value={url}
                     onChange={(e) => {
                       setUrl(e.target.value);
@@ -1084,7 +1149,7 @@ export function PublicHome({
                         }
                       }
                     }}
-                    placeholder="Cole o link do vídeo aqui..."
+                    placeholder={isPhotoMode ? 'Cole o link da foto aqui...' : 'Cole o link do vídeo aqui...'}
                     className="flex-1 min-w-0 py-2 text-base sm:text-sm bg-transparent text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
                   />
                   <div className="flex items-center gap-1 shrink-0">
@@ -1128,7 +1193,11 @@ export function PublicHome({
                   ref={fileInputRef}
                   id="sticker-file"
                   type="file"
-                  accept="video/*,.mp4,.mov,.webm,.mkv,.avi,.m4v,.3gp,.3g2,.mpeg,.mpg,.flv,.wmv,.ogv,.ts,.m2ts"
+                  accept={
+                    isPhotoMode
+                      ? 'image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif'
+                      : 'video/*,.mp4,.mov,.webm,.mkv,.avi,.m4v,.3gp,.3g2,.mpeg,.mpg,.flv,.wmv,.ogv,.ts,.m2ts'
+                  }
                   onChange={handleFileChange}
                   className="hidden"
                 />
@@ -1150,14 +1219,16 @@ export function PublicHome({
                     }`}
                   >
                     <div className="w-10 h-10 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center shrink-0 text-blue-300">
-                      <FileVideo className="w-5 h-5" />
+                      {isPhotoMode ? <ImageIcon className="w-5 h-5" /> : <FileVideo className="w-5 h-5" />}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-zinc-100 truncate">
-                        Escolher vídeo do aparelho
+                        {isPhotoMode ? 'Escolher foto do aparelho' : 'Escolher vídeo do aparelho'}
                       </p>
                       <p className="text-xs text-zinc-400 mt-0.5 truncate">
-                        Apenas vídeos (MP4, MOV, WebM...) · até 50 MB
+                        {isPhotoMode
+                          ? 'Apenas fotos (JPG, PNG, WebP...) · até 50 MB'
+                          : 'Apenas vídeos (MP4, MOV, WebM...) · até 50 MB'}
                       </p>
                     </div>
                   </button>
@@ -1165,14 +1236,14 @@ export function PublicHome({
                   <div className="flex items-center justify-between gap-3 bg-[#09090B] border border-zinc-800 rounded-xl px-4 py-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center shrink-0 text-blue-300">
-                        <FileVideo className="w-4 h-4" />
+                        {isPhotoMode ? <ImageIcon className="w-4 h-4" /> : <FileVideo className="w-4 h-4" />}
                       </div>
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-zinc-100 truncate">
                           {selectedFile.name}
                         </p>
                         <p className="text-xs text-zinc-400">
-                          {formatFileSize(selectedFile.size)} · Vídeo
+                          {formatFileSize(selectedFile.size)} · {isPhotoMode ? 'Foto' : 'Vídeo'}
                         </p>
                       </div>
                     </div>
@@ -1189,10 +1260,17 @@ export function PublicHome({
               </div>
             )}
 
-            {/* Audio-only indicator */}
             <div className="flex items-center justify-center gap-2 text-xs text-zinc-400 pt-0.5">
-              <Volume2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-              <span>Todas as figurinhas são criadas somente com áudio</span>
+              {isPhotoMode ? (
+                <ImageIcon className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              )}
+              <span>
+                {isPhotoMode
+                  ? 'A figurinha de foto vai para o canal Figurinhas Aleatórias'
+                  : 'Todas as figurinhas são criadas somente com áudio'}
+              </span>
             </div>
 
             {submitError && (
@@ -1224,7 +1302,9 @@ export function PublicHome({
                   ? inputMode === 'file'
                     ? `Enviando arquivo... ${uploadProgress}%`
                     : 'Enviando pedido...'
-                  : 'Fazer figurinha com áudio'}
+                  : isPhotoMode
+                    ? 'Fazer figurinha com foto'
+                    : 'Fazer figurinha com áudio'}
             </button>
 
             {/* Upload Progress Bar while sending local file */}

@@ -18,7 +18,7 @@ import {
 import { accessControl, formatPhone, normalizePhone } from './server/accessControl.ts';
 import { stickerPreviewPath } from './server/stickerPreviews.ts';
 import { configStore, type BotConfig } from './server/configStore.ts';
-import { resolveSafeTempPath, validateUploadedMediaFile } from './server/security.ts';
+import { resolveSafeTempPath, validateUploadedMediaFile, validateUploadedPhotoFile } from './server/security.ts';
 import { stickerJobQueue } from './server/stickerEngine.ts';
 import { whatsappBot } from './server/whatsappBot.ts';
 
@@ -33,7 +33,7 @@ if (!fs.existsSync(TMP_DIR)) {
   fs.mkdirSync(TMP_DIR, { recursive: true });
 }
 
-const ALLOWED_UPLOAD_EXT_RE = /\.(?:mp4|mov|webm|mkv|avi|m4v|3gp|3g2|mpeg|mpg|flv|wmv|ogv|ts|m2ts)$/i;
+const ALLOWED_UPLOAD_EXT_RE = /\.(?:mp4|mov|webm|mkv|avi|m4v|3gp|3g2|mpeg|mpg|flv|wmv|ogv|ts|m2ts|jpe?g|png|webp|gif|heic|heif|avif)$/i;
 const uploadMedia = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, TMP_DIR),
@@ -243,7 +243,8 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
       return;
     }
     const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
-    const withAudio = true;
+    const mode = req.body?.mode === 'foto' ? 'foto' : 'audio';
+    const withAudio = mode !== 'foto';
     const requesterName = formatPhone(person.phone);
 
     if (!url) {
@@ -255,6 +256,7 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
       const job = whatsappBot.submitWebStickerJob({
         url,
         withAudio,
+        mode,
         requesterName,
         clientIp: req.ip || 'public',
         personPhone: person.phone,
@@ -305,31 +307,45 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
       }
 
       const uploadedFile = req.file;
+      const mode = req.body?.mode === 'foto' ? 'foto' : 'audio';
       if (!uploadedFile) {
-        res.status(400).json({ error: 'Selecione um vídeo do seu aparelho.' });
+        res.status(400).json({
+          error: mode === 'foto' ? 'Selecione uma foto do seu aparelho.' : 'Selecione um vídeo do seu aparelho.',
+        });
         return;
       }
 
       let handoffSucceeded = false;
       try {
         const [validated, fileHash] = await Promise.all([
-          validateUploadedMediaFile(
-            uploadedFile.path,
-            uploadedFile.originalname || '',
-            uploadedFile.mimetype || ''
-          ),
+          mode === 'foto'
+            ? validateUploadedPhotoFile(
+                uploadedFile.path,
+                uploadedFile.originalname || '',
+                uploadedFile.mimetype || ''
+              )
+            : validateUploadedMediaFile(
+                uploadedFile.path,
+                uploadedFile.originalname || '',
+                uploadedFile.mimetype || ''
+              ),
           computeFileSha256(uploadedFile.path),
         ]);
 
-        if (!validated.isVideo || validated.mimeType.startsWith('image/')) {
+        if (mode === 'foto') {
+          if (validated.isVideo || !validated.mimeType.startsWith('image/')) {
+            throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+          }
+        } else if (!validated.isVideo || validated.mimeType.startsWith('image/')) {
           throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
         }
 
-        const withAudio = true;
+        const withAudio = mode !== 'foto';
 
         const requesterName = formatPhone(person.phone);
 
         const job = whatsappBot.submitUploadedStickerJob({
+          mode,
           filePath: uploadedFile.path,
           fileHash,
           originalName: uploadedFile.originalname || `arquivo${validated.ext}`,

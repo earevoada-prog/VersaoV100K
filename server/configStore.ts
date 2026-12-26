@@ -75,6 +75,9 @@ export interface BotConfig {
   targetChannelJid: string | null;
   targetChannelName: string;
   targetChannelInviteLink: string;
+  photoChannelJid: string | null;
+  photoChannelName: string;
+  photoChannelInviteLink: string;
   channelBroadcastEnabled: boolean;
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
@@ -128,6 +131,9 @@ export const DEFAULT_CONFIG: BotConfig = {
   targetChannelJid: '120363431730528299@newsletter',
   targetChannelName: 'Figurinha Com Som',
   targetChannelInviteLink: 'https://whatsapp.com/channel/0029VbEEg3D5PO0wIpvupn1O',
+  photoChannelJid: null,
+  photoChannelName: 'Figurinhas Aleatórias',
+  photoChannelInviteLink: 'https://whatsapp.com/channel/0029Vb9iXPlAu3aGx8Uo1H3v',
   channelBroadcastEnabled: true,
   clearPrivateChatsOnMessage: false,
   autoRegisterGroups: false,
@@ -398,6 +404,18 @@ export class ConfigStore {
           : parsed.customized
             ? ''
             : DEFAULT_CONFIG.targetChannelInviteLink,
+      photoChannelJid:
+        typeof parsed.photoChannelJid === 'string' && parsed.photoChannelJid.endsWith('@newsletter')
+          ? parsed.photoChannelJid
+          : null,
+      photoChannelName:
+        typeof parsed.photoChannelName === 'string' && parsed.photoChannelName.trim()
+          ? parsed.photoChannelName.trim()
+          : DEFAULT_CONFIG.photoChannelName,
+      photoChannelInviteLink:
+        typeof parsed.photoChannelInviteLink === 'string' && parsed.photoChannelInviteLink.trim()
+          ? parsed.photoChannelInviteLink.trim()
+          : DEFAULT_CONFIG.photoChannelInviteLink,
       channelBroadcastEnabled:
         typeof parsed.channelBroadcastEnabled === 'boolean' ? parsed.channelBroadcastEnabled : true,
       clearPrivateChatsOnMessage: Boolean(parsed.clearPrivateChatsOnMessage ?? false),
@@ -634,6 +652,20 @@ export class ConfigStore {
           : typeof patch.targetChannelInviteLink === 'string'
             ? patch.targetChannelInviteLink.trim()
             : this.config.targetChannelInviteLink,
+      photoChannelJid:
+        patch.photoChannelJid === null
+          ? null
+          : typeof patch.photoChannelJid === 'string' && patch.photoChannelJid.endsWith('@newsletter')
+            ? patch.photoChannelJid
+            : this.config.photoChannelJid,
+      photoChannelName:
+        typeof patch.photoChannelName === 'string' && patch.photoChannelName.trim()
+          ? patch.photoChannelName.trim()
+          : this.config.photoChannelName,
+      photoChannelInviteLink:
+        typeof patch.photoChannelInviteLink === 'string' && patch.photoChannelInviteLink.trim()
+          ? patch.photoChannelInviteLink.trim()
+          : this.config.photoChannelInviteLink,
       channelBroadcastEnabled:
         typeof patch.channelBroadcastEnabled === 'boolean'
           ? patch.channelBroadcastEnabled
@@ -816,6 +848,16 @@ export class ConfigStore {
       this.config.targetChannelInviteLink = inviteLink.trim();
     } else if (previousJid && previousJid !== jid) {
       this.config.targetChannelInviteLink = '';
+    }
+    this.config.customized = true;
+    this.persist(this.config);
+  }
+
+  setPhotoChannel(jid: string, name: string, inviteLink?: string): void {
+    this.config.photoChannelJid = jid;
+    this.config.photoChannelName = (name || '').trim() || this.config.photoChannelName;
+    if (typeof inviteLink === 'string' && inviteLink.trim()) {
+      this.config.photoChannelInviteLink = inviteLink.trim();
     }
     this.config.customized = true;
     this.persist(this.config);

@@ -109,7 +109,7 @@ export interface PersonView {
   bannedAt: string | null;
   lastUsedAt: string | null;
   stickersCount: number;
-  history: Array<{ at: string; kind: 'link' | 'upload' | 'grupo'; url?: string; stickerId?: string }>;
+  history: Array<{ at: string; kind: 'link' | 'upload' | 'grupo'; type?: 'audio' | 'foto'; url?: string; stickerId?: string }>;
 }
 
 export async function openStickerPreview(adminToken: string, stickerId: string): Promise<void> {
@@ -155,6 +155,7 @@ export async function personAction(
 export async function submitPublicSticker(payload: {
   url: string;
   withAudio: boolean;
+  mode?: 'audio' | 'foto';
   requesterName?: string;
 }) {
   return apiFetch<{ job: PublicWebJobStatus; state: PublicDashboardState }>('/api/public/stickers', {
@@ -168,11 +169,13 @@ export function submitUploadedSticker(
   file: File,
   withAudio: boolean,
   requesterName?: string,
-  onUploadProgress?: (percent: number) => void
+  onUploadProgress?: (percent: number) => void,
+  mode: 'audio' | 'foto' = 'audio'
 ): Promise<{ job: PublicWebJobStatus; state: PublicDashboardState }> {
   const form = new FormData();
   form.append('media', file);
   form.append('withAudio', withAudio ? 'true' : 'false');
+  form.append('mode', mode);
   if (requesterName) {
     form.append('requesterName', requesterName);
   }
@@ -210,7 +213,7 @@ export function submitUploadedSticker(
     };
 
     xhr.ontimeout = () => {
-      reject(new ApiError('O envio demorou muito e expirou. Tente com um vídeo menor ou tente novamente.', 408));
+      reject(new ApiError('O envio demorou muito e expirou. Tente com um arquivo menor ou tente novamente.', 408));
     };
 
     xhr.send(form);

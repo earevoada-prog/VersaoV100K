@@ -426,3 +426,62 @@ export async function validateUploadedMediaFile(
 
   throw new Error('Não foi possível ler esse arquivo como vídeo válido. Envie apenas vídeos.');
 }
+
+// Validação do envio de foto do aparelho (modo foto): só imagem de verdade
+// pela assinatura do arquivo (JPEG/PNG/WebP/GIF/HEIC/AVIF), nada de SVG,
+// executável ou documento disfarçado. A decodificação final é do ffmpeg.
+export async function validateUploadedPhotoFile(
+  filePath: string,
+  originalName: string,
+  declaredMime: string
+): Promise<ValidatedUploadMedia> {
+  const fs = await import('node:fs');
+  if (!fs.existsSync(filePath)) {
+    throw new Error('Arquivo enviado não encontrado.');
+  }
+  const size = fs.statSync(filePath).size;
+  if (size < 32) {
+    throw new Error('O arquivo enviado está vazio ou corrompido.');
+  }
+  const fd = fs.openSync(filePath, 'r');
+  const head = Buffer.alloc(64);
+  const bytesRead = fs.readSync(fd, head, 0, 64, 0);
+  fs.closeSync(fd);
+  const buf = head.subarray(0, bytesRead);
+  const lowerExt = path.extname(originalName || '').toLowerCase();
+  const mime = (declaredMime || '').toLowerCase();
+
+  if (
+    mime.startsWith('audio/') ||
+    mime.startsWith('video/') ||
+    /\.(?:mp3|wav|ogg|aac|flac|m4a|opus|pdf|zip|rar|7z|exe|apk|sh|js|ts|html?|json|xml|svg|mp4|mov|webm|mkv|avi|m4v|3gp|3g2|mpeg|mpg|flv|wmv|ogv|ts|m2ts)$/.test(lowerExt)
+  ) {
+    throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+  }
+  if (bytesRead >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { mimeType: 'image/jpeg', isVideo: false, ext: '.jpg' };
+  }
+  if (bytesRead >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { mimeType: 'image/png', isVideo: false, ext: '.png' };
+  }
+  if (
+    bytesRead >= 6 &&
+    (buf.subarray(0, 6).toString('ascii') === 'GIF87a' || buf.subarray(0, 6).toString('ascii') === 'GIF89a')
+  ) {
+    return { mimeType: 'image/gif', isVideo: false, ext: '.gif' };
+  }
+  if (
+    bytesRead >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { mimeType: 'image/webp', isVideo: false, ext: '.webp' };
+  }
+  if (bytesRead >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+    if (['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1', 'avif', 'avis'].includes(brand)) {
+      return { mimeType: 'image/heic', isVideo: false, ext: '.heic' };
+    }
+  }
+  throw new Error('Não foi possível ler esse arquivo como foto válida. Envie JPG, PNG ou WebP.');
+}

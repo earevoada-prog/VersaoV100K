@@ -73,6 +73,9 @@ export interface BotConfig {
   targetChannelJid: string | null;
   targetChannelName: string;
   targetChannelInviteLink: string;
+  photoChannelJid?: string | null;
+  photoChannelName?: string;
+  photoChannelInviteLink?: string;
   channelBroadcastEnabled: boolean;
   clearPrivateChatsOnMessage: boolean;
   autoRegisterGroups: boolean;
@@ -185,6 +188,7 @@ export interface PublicWebJobStatus {
   requesterName: string;
   platform: SupportedPlatform | 'upload';
   withAudio: boolean;
+  stickerType?: 'audio' | 'foto';
   status: 'queued' | 'processing' | 'done' | 'error';
   stage: WebJobStage;
   position: number;
@@ -220,6 +224,8 @@ export interface PublicDashboardState {
   channelConfigured: boolean;
   channelName: string;
   channelInviteLink: string;
+  photoChannelName?: string;
+  photoChannelInviteLink?: string;
   channelBroadcastEnabled: boolean;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;

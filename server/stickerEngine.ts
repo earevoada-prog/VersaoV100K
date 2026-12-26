@@ -1151,3 +1151,115 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
     signal
   );
 }
+
+// Figurinha de foto (estática, sem áudio): aceita foto do aparelho ou um
+// quadro de vídeo baixado por link. Sai WebP 512x512 abaixo do teto.
+export async function buildPhotoSticker(opts: {
+  inputPath: string;
+  framing: StickerFraming;
+  packName: string;
+  packAuthor: string;
+  optimization: OptimizationConfig;
+  signal?: AbortSignal;
+}): Promise<StickerBuildResult> {
+  ensureTmpDir();
+  const { signal } = opts;
+  return stickerJobQueue.run(
+    1,
+    async () => {
+      throwIfAborted(signal);
+      const startedAt = Date.now();
+      if (!fs.existsSync(opts.inputPath) || fs.statSync(opts.inputPath).size === 0) {
+        throw new Error('O arquivo de mídia chegou vazio.');
+      }
+      const targetMaxBytes =
+        Math.max(80, Math.min(495, opts.optimization.targetMaxKb || 495)) * 1024;
+      const outWebpPath = path.join(
+        TMP_DIR,
+        `foto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.webp`
+      );
+      const threads = getSafeFfmpegThreads();
+      try {
+        let buffer: Buffer | null = null;
+        // Qualidade descendo até caber; seek 0.5s pega quadro já aberto do
+        // vídeo e cai para o início se o vídeo for curto ou for foto.
+        outer: for (const seekSec of [0.5, 0]) {
+          for (const quality of [90, 78, 64, 48, 32]) {
+            throwIfAborted(signal);
+            try {
+              await execFileAsync(
+                'ffmpeg',
+                [
+                  '-hide_banner',
+                  '-loglevel',
+                  'error',
+                  ...(seekSec > 0 ? ['-ss', String(seekSec)] : []),
+                  '-i',
+                  opts.inputPath,
+                  '-map',
+                  '0:v:0',
+                  '-frames:v',
+                  '1',
+                  '-vf',
+                  buildSquareFilter(opts.framing, null, 512),
+                  '-an',
+                  '-sn',
+                  '-dn',
+                  '-vcodec',
+                  'libwebp',
+                  '-lossless',
+                  '0',
+                  '-compression_level',
+                  '6',
+                  '-q:v',
+                  String(quality),
+                  '-threads',
+                  threads,
+                  '-y',
+                  outWebpPath,
+                ],
+                { timeout: 30000, signal }
+              );
+            } catch (err) {
+              if (signal?.aborted) throw err;
+              continue;
+            }
+            if (!fs.existsSync(outWebpPath) || fs.statSync(outWebpPath).size === 0) continue;
+            buffer = fs.readFileSync(outWebpPath);
+            if (buffer.length <= targetMaxBytes) break outer;
+          }
+        }
+        if (!buffer || buffer.length === 0) {
+          throw new Error('Não foi possível ler essa foto. Envie outra foto ou link.');
+        }
+        if (buffer.length > targetMaxBytes) {
+          throw new Error('Essa foto ficou grande demais para virar figurinha. Envie outra.');
+        }
+        const withExif = injectWhatsAppExif(buffer, opts.packName, opts.packAuthor);
+        const finalBuffer = withExif.length <= targetMaxBytes + 1024 ? withExif : buffer;
+        const processMs = Date.now() - startedAt;
+        return {
+          webpBuffer: finalBuffer,
+          audioBuffer: null,
+          isAnimated: false,
+          hasAudio: false,
+          durationSec: 0,
+          webpBytes: finalBuffer.length,
+          audioBytes: 0,
+          processMs,
+          framing: opts.framing,
+          stages: { probeMs: 0, encodeMs: processMs, exifMs: 0, totalMs: processMs },
+        };
+      } finally {
+        if (fs.existsSync(outWebpPath)) {
+          try {
+            fs.unlinkSync(outWebpPath);
+          } catch {
+            // Ignore cleanup failure
+          }
+        }
+      }
+    },
+    signal
+  );
+}

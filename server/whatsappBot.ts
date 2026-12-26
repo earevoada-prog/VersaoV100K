@@ -38,7 +38,11 @@ import {
   syncSessionToRender,
   scheduleEnvVarSync,
 } from './sessionSync.ts';
-import { buildSticker } from './stickerEngine.ts';
+import { buildPhotoSticker, buildSticker } from './stickerEngine.ts';
+
+// Canal de foto ainda sem JID resolvido: o job nasce com este destino e o
+// JID real é resolvido pelo link do canal antes de baixar/enviar.
+const PHOTO_CHANNEL_PENDING_JID = 'pending-photo-channel';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const AUTH_DIR = path.join(DATA_DIR, 'auth_info');
@@ -336,6 +340,7 @@ export interface PublicWebJobStatus {
   requesterName: string;
   platform: SupportedPlatform | 'upload';
   withAudio: boolean;
+  stickerType?: 'audio' | 'foto';
   status: 'queued' | 'processing' | 'done' | 'error';
   stage: WebJobStage;
   position: number;
@@ -362,6 +367,8 @@ export interface PublicDashboardSnapshot {
   channelConfigured: boolean;
   channelName: string;
   channelInviteLink: string;
+  photoChannelName: string;
+  photoChannelInviteLink: string;
   channelBroadcastEnabled: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
@@ -426,6 +433,7 @@ interface InternalQueueJob {
   localMimeType?: string;
   localIsVideo?: boolean;
   withAudio: boolean;
+  stickerType?: 'audio' | 'foto';
   framing: StickerFraming;
   sourceKey?: string;
   dedupKey?: string;
@@ -2272,6 +2280,8 @@ class WhatsAppBotManager extends EventEmitter {
       channelConfigured: Boolean(cfg.targetChannelJid),
       channelName: cfg.targetChannelName || 'Canal As Figurinhas',
       channelInviteLink: cfg.targetChannelInviteLink || '',
+      photoChannelName: cfg.photoChannelName || 'Figurinhas Aleatórias',
+      photoChannelInviteLink: cfg.photoChannelInviteLink || '',
       channelBroadcastEnabled: Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled),
       maintenanceMode: Boolean(cfg.maintenanceMode),
       maintenanceMessage: cfg.maintenanceMessage,
@@ -3583,6 +3593,27 @@ class WhatsAppBotManager extends EventEmitter {
       isAdminOnly: Boolean(meta.announce),
       participantCount,
     };
+  }
+
+  // Canal de foto: resolve o JID pelo link salvo e guarda na config, para
+  // os próximos pedidos irem direto. Exige bot dono/ADM do canal.
+  async resolvePhotoChannelJid(): Promise<string> {
+    const cfg = configStore.get();
+    if (cfg.photoChannelJid) return cfg.photoChannelJid;
+    if (!cfg.photoChannelInviteLink) {
+      throw new Error('O canal de foto ainda não está disponível. Tente novamente em instantes.');
+    }
+    const preview = await this.lookupChannelByInput(cfg.photoChannelInviteLink);
+    if (!preview.canPost) {
+      throw new Error(
+        `A conta conectada não é administradora nem criadora do canal de foto "${preview.name}" (apenas dono ou ADM do canal pode enviar figurinhas).`
+      );
+    }
+    configStore.upsertChannel(preview);
+    configStore.setPhotoChannel(preview.jid, preview.name, preview.inviteLink || undefined);
+    this.addLog('success', `Canal de foto "${preview.name}" sincronizado.`, preview.name);
+    this.emit('update', this.getSnapshot());
+    return preview.jid;
   }
 
   async lookupChannelByInput(rawInput: string): Promise<{
@@ -6405,6 +6436,7 @@ class WhatsAppBotManager extends EventEmitter {
   submitWebStickerJob(params: {
     url: string;
     withAudio: boolean;
+    mode?: 'audio' | 'foto';
     requesterName?: string;
     clientIp?: string;
     personPhone?: string;
@@ -6424,10 +6456,17 @@ class WhatsAppBotManager extends EventEmitter {
       throw new Error('O serviço de figurinhas está temporariamente indisponível. Tente novamente em instantes.');
     }
 
-    const hasGroupTarget = Boolean(cfg.targetGroupJid);
-    const hasChannelTarget = Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled);
+    const isPhoto = params.mode === 'foto';
+    const hasGroupTarget = !isPhoto && Boolean(cfg.targetGroupJid);
+    const hasChannelTarget = isPhoto
+      ? Boolean(cfg.photoChannelJid || cfg.photoChannelInviteLink)
+      : Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled);
     if (!hasGroupTarget && !hasChannelTarget) {
-      throw new Error('O canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.');
+      throw new Error(
+        isPhoto
+          ? 'O canal de foto ainda não está disponível. Tente novamente em instantes.'
+          : 'O canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.'
+      );
     }
 
     const groupRecord = cfg.targetGroupJid
@@ -6436,7 +6475,9 @@ class WhatsAppBotManager extends EventEmitter {
     if (hasGroupTarget && groupRecord && !groupRecord.enabled) {
       throw new Error('Os pedidos para este canal estão pausados temporariamente.');
     }
-    const primaryTargetJid = (cfg.targetGroupJid || cfg.targetChannelJid)!;
+    const primaryTargetJid = isPhoto
+      ? cfg.photoChannelJid || PHOTO_CHANNEL_PENDING_JID
+      : (cfg.targetGroupJid || cfg.targetChannelJid)!;
 
     const ipKey = params.clientIp || 'public';
     const cooldownMs = cfg.optimization.cooldownSec * 1000;
@@ -6461,9 +6502,9 @@ class WhatsAppBotManager extends EventEmitter {
       );
     }
 
-    const withAudio = true;
+    const withAudio = !isPhoto;
     const sourceKey = `link:${canonicalizeSocialUrlForDedup(check.url.toString())}`;
-    const dedupKey = `${sourceKey}|audio:1`;
+    const dedupKey = `${sourceKey}|${isPhoto ? 'foto' : 'audio:1'}`;
     if (this.findActiveDuplicateJob(dedupKey, undefined, sourceKey, primaryTargetJid)) {
       throw new Error('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega.');
     }
@@ -6486,9 +6527,11 @@ class WhatsAppBotManager extends EventEmitter {
 
     const jobId = `web_${crypto.randomBytes(6).toString('hex')}`;
     const createdAt = new Date().toISOString();
-    const groupName = hasGroupTarget
-      ? cfg.targetGroupName || groupRecord?.name || 'Canal Oficial'
-      : cfg.targetChannelName || 'Canal Oficial';
+    const groupName = isPhoto
+      ? cfg.photoChannelName || 'Figurinhas Aleatórias'
+      : hasGroupTarget
+        ? cfg.targetGroupName || groupRecord?.name || 'Canal Oficial'
+        : cfg.targetChannelName || 'Canal Oficial';
 
     const job: InternalQueueJob = {
       id: jobId,
@@ -6497,13 +6540,14 @@ class WhatsAppBotManager extends EventEmitter {
       requesterName: cleanName,
       groupJid: primaryTargetJid,
       groupName,
-      command: 'site (com som)',
+      command: isPhoto ? 'site (foto)' : 'site (com som)',
       status: 'queued',
       createdAt,
       sock: this.sock,
       socialUrl: check.url.toString(),
       mediaMsg: null,
       withAudio,
+      stickerType: isPhoto ? 'foto' : 'audio',
       framing: cfg.defaultFraming,
       sourceKey,
       dedupKey,
@@ -6522,6 +6566,7 @@ class WhatsAppBotManager extends EventEmitter {
       requesterName: cleanName,
       platform: check.platform,
       withAudio,
+      stickerType: isPhoto ? 'foto' : 'audio',
       status: 'queued',
       stage: 'queued',
       position,
@@ -6544,7 +6589,7 @@ class WhatsAppBotManager extends EventEmitter {
 
     this.addLog(
       'info',
-      `Site (#${position}): ${cleanName} enviou ${check.platform} (com som)`,
+      `Site (#${position}): ${cleanName} enviou ${check.platform} (${isPhoto ? 'foto' : 'com som'})`,
       groupName
     );
     this.emit('update', this.getSnapshot());
@@ -6554,6 +6599,7 @@ class WhatsAppBotManager extends EventEmitter {
   }
 
   submitUploadedStickerJob(params: {
+    mode?: 'audio' | 'foto';
     filePath: string;
     fileHash?: string;
     originalName: string;
@@ -6564,7 +6610,11 @@ class WhatsAppBotManager extends EventEmitter {
     clientIp?: string;
     personPhone?: string;
   }): PublicWebJobStatus {
-    if (!params.isVideo || (params.mimeType || '').toLowerCase().startsWith('image/')) {
+    if (params.mode === 'foto') {
+      if (params.isVideo || !(params.mimeType || '').toLowerCase().startsWith('image/')) {
+        throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+      }
+    } else if (!params.isVideo || (params.mimeType || '').toLowerCase().startsWith('image/')) {
       throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
     }
     const cfg = configStore.get();
@@ -6578,10 +6628,17 @@ class WhatsAppBotManager extends EventEmitter {
       throw new Error('O serviço de figurinhas está temporariamente indisponível. Tente novamente em instantes.');
     }
 
-    const hasGroupTarget = Boolean(cfg.targetGroupJid);
-    const hasChannelTarget = Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled);
+    const isPhoto = params.mode === 'foto';
+    const hasGroupTarget = !isPhoto && Boolean(cfg.targetGroupJid);
+    const hasChannelTarget = isPhoto
+      ? Boolean(cfg.photoChannelJid || cfg.photoChannelInviteLink)
+      : Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled);
     if (!hasGroupTarget && !hasChannelTarget) {
-      throw new Error('O canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.');
+      throw new Error(
+        isPhoto
+          ? 'O canal de foto ainda não está disponível. Tente novamente em instantes.'
+          : 'O canal ainda não está disponível para receber figurinhas. Tente novamente em instantes.'
+      );
     }
 
     const groupRecord = cfg.targetGroupJid
@@ -6590,7 +6647,9 @@ class WhatsAppBotManager extends EventEmitter {
     if (hasGroupTarget && groupRecord && !groupRecord.enabled) {
       throw new Error('Os pedidos para este canal estão pausados temporariamente.');
     }
-    const primaryTargetJid = (cfg.targetGroupJid || cfg.targetChannelJid)!;
+    const primaryTargetJid = isPhoto
+      ? cfg.photoChannelJid || PHOTO_CHANNEL_PENDING_JID
+      : (cfg.targetGroupJid || cfg.targetChannelJid)!;
 
     const ipKey = params.clientIp || 'public';
     const cooldownMs = cfg.optimization.cooldownSec * 1000;
@@ -6615,9 +6674,9 @@ class WhatsAppBotManager extends EventEmitter {
       );
     }
 
-    const withAudio = true;
+    const withAudio = !isPhoto;
     const sourceKey = params.fileHash ? `upload:${params.fileHash}` : undefined;
-    const dedupKey = sourceKey ? `${sourceKey}|audio:1` : undefined;
+    const dedupKey = sourceKey ? `${sourceKey}|${isPhoto ? 'foto' : 'audio:1'}` : undefined;
     if (dedupKey) {
       if (this.findActiveDuplicateJob(dedupKey, undefined, sourceKey, primaryTargetJid)) {
         throw new Error('Essa mesma figurinha já está na fila sendo feita. Aguarde a entrega.');
@@ -6642,9 +6701,11 @@ class WhatsAppBotManager extends EventEmitter {
 
     const jobId = `web_${crypto.randomBytes(6).toString('hex')}`;
     const createdAt = new Date().toISOString();
-    const groupName = hasGroupTarget
-      ? cfg.targetGroupName || groupRecord?.name || 'Canal Oficial'
-      : cfg.targetChannelName || 'Canal Oficial';
+    const groupName = isPhoto
+      ? cfg.photoChannelName || 'Figurinhas Aleatórias'
+      : hasGroupTarget
+        ? cfg.targetGroupName || groupRecord?.name || 'Canal Oficial'
+        : cfg.targetChannelName || 'Canal Oficial';
 
     const job: InternalQueueJob = {
       id: jobId,
@@ -6653,7 +6714,7 @@ class WhatsAppBotManager extends EventEmitter {
       requesterName: cleanName,
       groupJid: primaryTargetJid,
       groupName,
-      command: 'arquivo (com som)',
+      command: isPhoto ? 'arquivo (foto)' : 'arquivo (com som)',
       status: 'queued',
       createdAt,
       sock: this.sock,
@@ -6664,6 +6725,7 @@ class WhatsAppBotManager extends EventEmitter {
       localMimeType: params.mimeType,
       localIsVideo: params.isVideo,
       withAudio,
+      stickerType: isPhoto ? 'foto' : 'audio',
       framing: cfg.defaultFraming,
       sourceKey,
       dedupKey,
@@ -6681,6 +6743,7 @@ class WhatsAppBotManager extends EventEmitter {
       requesterName: cleanName,
       platform: 'upload',
       withAudio,
+      stickerType: isPhoto ? 'foto' : 'audio',
       status: 'queued',
       stage: 'queued',
       position,
@@ -6703,7 +6766,7 @@ class WhatsAppBotManager extends EventEmitter {
 
     this.addLog(
       'info',
-      `Arquivo (#${position}): ${cleanName} enviou ${params.originalName.slice(0, 32)} (com som)`,
+      `Arquivo (#${position}): ${cleanName} enviou ${params.originalName.slice(0, 32)} (${isPhoto ? 'foto' : 'com som'})`,
       groupName
     );
     this.emit('update', this.getSnapshot());
@@ -6854,6 +6917,10 @@ class WhatsAppBotManager extends EventEmitter {
   }
 
   private async executeQueuedJob(job: InternalQueueJob, activeSignal?: AbortSignal): Promise<void> {
+    const isPhoto = job.stickerType === 'foto';
+    if (isPhoto && !job.groupJid.endsWith('@newsletter')) {
+      job.groupJid = await this.resolvePhotoChannelJid();
+    }
     const cfg = configStore.get();
     const signal = activeSignal || job.abortController?.signal;
     let tempInputPath: string | null = null;
@@ -6882,7 +6949,7 @@ class WhatsAppBotManager extends EventEmitter {
           0,
           job.withAudio
         );
-        if (!downloaded.isVideo || downloaded.mimeType.toLowerCase().startsWith('image/')) {
+        if (!isPhoto && (!downloaded.isVideo || downloaded.mimeType.toLowerCase().startsWith('image/'))) {
           if (downloaded.filePath && fs.existsSync(downloaded.filePath)) {
             fs.unlinkSync(downloaded.filePath);
           }
@@ -6895,7 +6962,11 @@ class WhatsAppBotManager extends EventEmitter {
         tempAudioPath = downloaded.audioFilePath || null;
         probedInfo = downloaded.probed;
       } else if (job.localFilePath) {
-        if (!job.localIsVideo || (job.localMimeType && job.localMimeType.toLowerCase().startsWith('image/'))) {
+        if (isPhoto) {
+          if (job.localIsVideo || !(job.localMimeType || '').toLowerCase().startsWith('image/')) {
+            throw new Error('No modo foto, envie uma foto do aparelho (JPG, PNG ou WebP).');
+          }
+        } else if (!job.localIsVideo || (job.localMimeType && job.localMimeType.toLowerCase().startsWith('image/'))) {
           throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
         }
         if (!fs.existsSync(job.localFilePath)) {
@@ -6958,17 +7029,26 @@ class WhatsAppBotManager extends EventEmitter {
         this.emit('update', this.getSnapshot());
       }
 
-      const result = await buildSticker({
-        inputPath: tempInputPath,
-        audioInputPath: tempAudioPath || undefined,
-        probed: probedInfo,
-        framing: job.framing,
-        withAudio: job.withAudio,
-        packName: cfg.packName,
-        packAuthor: cfg.packAuthor,
-        optimization: cfg.optimization,
-        signal,
-      });
+      const result = isPhoto
+        ? await buildPhotoSticker({
+            inputPath: tempInputPath,
+            framing: job.framing,
+            packName: cfg.packName,
+            packAuthor: cfg.packAuthor,
+            optimization: cfg.optimization,
+            signal,
+          })
+        : await buildSticker({
+            inputPath: tempInputPath,
+            audioInputPath: tempAudioPath || undefined,
+            probed: probedInfo,
+            framing: job.framing,
+            withAudio: job.withAudio,
+            packName: cfg.packName,
+            packAuthor: cfg.packAuthor,
+            optimization: cfg.optimization,
+            signal,
+          });
 
       throwIfJobAborted(signal);
       if (job.source === 'web') {
@@ -7039,6 +7119,7 @@ class WhatsAppBotManager extends EventEmitter {
           accessControl.registerUse(person, {
             at: new Date().toISOString(),
             kind: job.personHistoryKind || 'link',
+            type: isPhoto ? 'foto' : 'audio',
             url: job.personHistoryUrl,
             stickerId: job.id,
           });
