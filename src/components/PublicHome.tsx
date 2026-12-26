@@ -1000,7 +1000,7 @@ export function PublicHome({
                 autoComplete="current-password"
                 value={accessPassword}
                 onChange={(e) => setAccessPassword(e.target.value)}
-                placeholder="Sua senha"
+                placeholder="Crie sua senha"
                 className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
               />
               <p className="text-xs text-zinc-400 leading-relaxed">
