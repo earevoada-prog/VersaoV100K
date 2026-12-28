@@ -911,7 +911,6 @@ export function PublicHome({
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 bg-[linear-gradient(180deg,rgba(10,8,25,0.08),rgba(10,8,25,0.16)_55%,rgba(8,8,14,0.48))]"
       />
-      <Neve />
       {/* Minimal Top Bar: Brand + ADM Gear only */}
       <header className="relative z-50 h-14 sm:h-16 px-5 sm:px-8 flex items-center justify-between max-w-5xl w-full mx-auto shrink-0">
         <span className="font-display text-base font-bold tracking-tight text-white whitespace-nowrap shrink-0">
