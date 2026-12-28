@@ -184,7 +184,7 @@ export function submitUploadedSticker(
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/public/stickers/upload');
     xhr.setRequestHeader('x-access-token', getAccessToken() || '');
-    xhr.timeout = 90000;
+    xhr.timeout = 300000; // video da galeria (ate 50 MB) no 4G pode passar de 90s
 
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable && ev.total > 0 && onUploadProgress) {

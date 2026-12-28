@@ -70,11 +70,17 @@ function isValidOggOpusBuffer(buf: Buffer | null | undefined): buf is Buffer {
 }
 
 function parseVolumedetectHasSound(stderr: string): boolean | null {
-  const samplesMatch = stderr.match(/n_samples:\s*(\d+)/i);
+  // O ffmpeg pode imprimir um relatorio inicial do volumedetect com
+  // n_samples: 0 (reinicializacao do grafo) antes do relatorio final;
+  // vale sempre o ULTIMO de cada campo, senao video com som e recusado
+  // como mudo.
+  const samplesMatches = [...stderr.matchAll(/n_samples:\s*(\d+)/gi)];
+  const samplesMatch = samplesMatches[samplesMatches.length - 1];
   if (samplesMatch && Number(samplesMatch[1]) <= 0) {
     return false;
   }
-  const maxVolMatch = stderr.match(/max_volume:\s*(-inf|[-+]?\d+(?:\.\d+)?)\s*dB/i);
+  const maxVolMatches = [...stderr.matchAll(/max_volume:\s*(-inf|[-+]?\d+(?:\.\d+)?)\s*dB/gi)];
+  const maxVolMatch = maxVolMatches[maxVolMatches.length - 1];
   if (!maxVolMatch) {
     return null;
   }
@@ -609,7 +615,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
             String(pass.compressionLevel),
             '-q:v',
             String(pass.quality),
-            '-vsync',
+            '-fps_mode',
             'passthrough',
             '-max_muxing_queue_size',
             '2048',
@@ -1000,7 +1006,7 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
                 '4',
                 '-q:v',
                 '82',
-                '-vsync',
+                '-fps_mode',
                 'passthrough',
                 outWebpPath,
               ],

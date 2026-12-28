@@ -6701,7 +6701,7 @@ class WhatsAppBotManager extends EventEmitter {
       throw new Error('O serviço de figurinhas está temporariamente indisponível. Tente novamente em instantes.');
     }
 
-    const isPhoto = isPhotoMode;
+    const isPhoto = params.mode === 'foto';
     const hasGroupTarget = !isPhoto && Boolean(cfg.targetGroupJid);
     const hasChannelTarget = isPhoto
       ? Boolean(cfg.photoChannelJid || cfg.photoChannelInviteLink)
