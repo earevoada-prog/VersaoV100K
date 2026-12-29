@@ -124,6 +124,26 @@ export async function openStickerPreview(adminToken: string, stickerId: string):
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+export async function submitSuggestion(text: string) {
+  return apiFetch<{ ok: boolean }>('/api/public/suggestions', {
+    method: 'POST',
+    headers: { 'x-access-token': getAccessToken() || '' },
+    body: JSON.stringify({ text }),
+  });
+}
+
+export interface SuggestionView {
+  id: string;
+  name: string;
+  phone: string;
+  text: string;
+  at: string;
+}
+
+export async function fetchSuggestions(adminToken: string) {
+  return apiFetch<{ suggestions: SuggestionView[] }>('/api/admin/suggestions', {}, adminToken);
+}
+
 export async function fetchPeople(adminToken: string) {
   return apiFetch<{ people: PersonView[] }>('/api/admin/people', {}, adminToken);
 }
