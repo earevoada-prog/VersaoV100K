@@ -1870,7 +1870,10 @@ async function verifyDownloadedMediaWithFfprobe(
       return { playable: false, hasAnimation: false, hasAudio: false, durationSec: 0, videoCodec: codec };
     }
     const audioStream = streams.find((s) => s.codec_type === 'audio');
-    const duration = Math.max(0, Number(parsed.format?.duration || videoStream.duration || 0));
+    // Duracao da faixa de video manda (audio/contêiner mais longo nao estica a figurinha)
+    const formatDur = Math.max(0, Number(parsed.format?.duration || 0));
+    const videoDur = Math.max(0, Number(videoStream.duration || 0));
+    const duration = formatDur > 0 && videoDur > 0 ? Math.min(formatDur, videoDur) : Math.max(formatDur, videoDur);
     const frames = Number(videoStream.nb_frames || 0);
     const hasAnimation = Boolean(
       duration > 0.25 || frames > 1 || Boolean(audioStream) || Boolean(codec)

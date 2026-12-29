@@ -400,7 +400,11 @@ async function probeMedia(
     throw new Error('O arquivo recebido não possui uma faixa de vídeo válida.');
   }
   const audioStream = streams.find((s) => s.codec_type === 'audio');
-  const durationSec = Math.max(0, Number(info.format?.duration || videoStream.duration || 0));
+  // Duracao da faixa de video manda: se o audio/contêiner for mais longo que
+  // o video, usar o contêiner fazia a figurinha acabar antes do anunciado.
+  const formatDur = Math.max(0, Number(info.format?.duration || 0));
+  const videoDur = Math.max(0, Number(videoStream.duration || 0));
+  const durationSec = formatDur > 0 && videoDur > 0 ? Math.min(formatDur, videoDur) : Math.max(formatDur, videoDur);
   const videoCodec = (videoStream?.codec_name || '').toLowerCase();
 
   if (DISALLOWED_IMAGE_CODECS.has(videoCodec)) {
@@ -593,8 +597,9 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
         }
 
         const buildFfmpegVideoArgs = (pass: EncodePass): string[] => {
-          const needsTrim =
-            pass.duration > 0 && (probe.durationSec === 0 || pass.duration < probe.durationSec - 0.08);
+          // Sempre cortar na duracao do passe: audio mais longo que o video
+          // nao pode passar da figurinha, e -t igual a duracao e inofensivo.
+          const needsTrim = pass.duration > 0;
           return [
             '-map',
             '0:v:0',
@@ -628,8 +633,9 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           mapIndex: '0:a:0' | '1:a:0',
           audioFilter = 'aresample=48000:async=1000,volumedetect'
         ): string[] => {
-          const needsTrim =
-            pass.duration > 0 && (probe.durationSec === 0 || pass.duration < probe.durationSec - 0.08);
+          // Sempre cortar na duracao do passe: audio mais longo que o video
+          // nao pode passar da figurinha, e -t igual a duracao e inofensivo.
+          const needsTrim = pass.duration > 0;
           return [
             '-map',
             mapIndex,
@@ -697,8 +703,9 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           // Attempt B: Two-step PCM WAV decode -> Opus (handles 5.1/7.1, ALAC, weird sample rates, damaged AAC)
           safeUnlinkLocal(outOggPath);
           safeUnlinkLocal(outWavPath);
-          const needsTrim =
-            pass.duration > 0 && (probe.durationSec === 0 || pass.duration < probe.durationSec - 0.08);
+          // Sempre cortar na duracao do passe: audio mais longo que o video
+          // nao pode passar da figurinha, e -t igual a duracao e inofensivo.
+          const needsTrim = pass.duration > 0;
           await execFileAsync(
             'ffmpeg',
             [
@@ -928,8 +935,12 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
             q = Math.max(24, q - 12);
             if (i >= 2 && f > 7) f -= 1;
           }
-          steps.push({ fps: 6, quality: 26, duration: Math.min(clampedDuration, 6.0), compressionLevel: 2, innerSize: 384 });
-          steps.push({ fps: 5, quality: 22, duration: Math.min(clampedDuration, 4.5), compressionLevel: 2, innerSize: 352 });
+          // Nunca encurtar a duracao pra caber: video de 10s sai com 10s.
+          // Se a qualidade nao couber, desce fps/qualidade/tamanho interno
+          // em passos largos ate caber, sempre na duracao cheia.
+          steps.push({ fps: 7, quality: 20, duration: clampedDuration, compressionLevel: 4, innerSize: 448 });
+          steps.push({ fps: 6, quality: 16, duration: clampedDuration, compressionLevel: 4, innerSize: 384 });
+          steps.push({ fps: 5, quality: 12, duration: clampedDuration, compressionLevel: 4, innerSize: 352 });
           return steps;
         };
         const passes: EncodePass[] =
@@ -961,15 +972,23 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
 
         let rawWebp = firstPass.webp;
         let finalDuration = passes[0].duration;
+        let finalPass = passes[0];
 
         if (rawWebp.length > targetRawMaxBytes) {
           const startIdx = 1;
 
           for (let i = startIdx; i < passes.length; i++) {
             throwIfAborted(signal);
+            // Orcamento de tempo: se ja gastou muito encodando, pula direto
+            // pro degrau final (duracao cheia, mais leve) em vez de estourar
+            // o watchdog de 150s e perder o pedido.
+            if (i < passes.length - 1 && Date.now() - encodeStart > 90000) {
+              i = passes.length - 1;
+            }
             const retry = await encodeWebpPass(passes[i], false);
             rawWebp = retry.webp;
             finalDuration = passes[i].duration;
+            finalPass = passes[i];
             if (rawWebp.length <= targetRawMaxBytes) break;
           }
         }
@@ -1093,12 +1112,24 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
           soundSha256
         );
 
-        // Hard safety check: if EXIF pushed WebP slightly past targetMaxBytes, step gently without destroying HD quality
+        // Hard safety check: if EXIF pushed WebP slightly past targetMaxBytes, step gently without destroying HD quality.
+        // Nunca encurtar a duracao aqui: desce qualidade/fps na duracao cheia.
         if (webpBuffer.length > targetMaxBytes) {
-          const compactDur = Math.min(finalDuration || 3.5, 3.2);
           for (const compactOpt of [
-            { fps: 7, quality: 44, duration: compactDur, compressionLevel: 5, innerSize: 448 },
-            { fps: 5, quality: 28, duration: Math.min(compactDur, 2.8), compressionLevel: 5, innerSize: 368 },
+            {
+              fps: finalPass.fps,
+              quality: Math.max(12, finalPass.quality - 10),
+              duration: finalDuration,
+              compressionLevel: 5,
+              innerSize: finalPass.innerSize,
+            },
+            {
+              fps: Math.max(5, finalPass.fps - 1),
+              quality: Math.max(10, finalPass.quality - 20),
+              duration: finalDuration,
+              compressionLevel: 5,
+              innerSize: Math.min(448, finalPass.innerSize),
+            },
           ]) {
             const compactRetry = await encodeWebpPass(compactOpt, false);
             finalDuration = compactOpt.duration;
