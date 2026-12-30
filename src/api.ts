@@ -136,6 +136,14 @@ export async function approveGroupMembers(adminToken: string) {
   );
 }
 
+export async function secondChance(adminToken: string, phone: string) {
+  return apiFetch<{ ok: boolean; removed: boolean }>(
+    '/api/admin/people/second-chance',
+    { method: 'POST', body: JSON.stringify({ phone }) },
+    adminToken
+  );
+}
+
 export async function personAction(
   adminToken: string,
   phone: string,

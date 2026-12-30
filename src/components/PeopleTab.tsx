@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, CheckCircle2, Clock, ExternalLink, Loader2, Trash2, Trophy, Undo2, Users } from 'lucide-react';
-import { approveGroupMembers, fetchPeople, openStickerPreview, personAction, removePendingNotInGroup, clearOldApproved, type PersonView } from '../api';
+import { approveGroupMembers, fetchPeople, secondChance, openStickerPreview, personAction, removePendingNotInGroup, clearOldApproved, type PersonView } from '../api';
 
 interface PeopleTabProps {
   adminToken: string;
@@ -35,6 +35,9 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
   const [groupResult, setGroupResult] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [openSection, setOpenSection] = useState<PersonView['status'] | null>('pending');
+  const [chancePhone, setChancePhone] = useState('');
+  const [chanceBusy, setChanceBusy] = useState(false);
+  const [chanceResult, setChanceResult] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -63,6 +66,21 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
       setError(err instanceof Error ? err.message : 'Não foi possível concluir a ação.');
     } finally {
       setBusyPhone(null);
+    }
+  };
+
+  const giveSecondChance = async () => {
+    if (!chancePhone.trim()) return;
+    setChanceBusy(true);
+    setChanceResult(null);
+    try {
+      const result = await secondChance(adminToken, chancePhone.trim());
+      setChanceResult(result.removed ? 'Pronto! Saiu da lista de restrição, pode voltar pro grupo.' : 'Esse número não estava na lista de restrição.');
+      if (result.removed) setChancePhone('');
+    } catch (err) {
+      setChanceResult(err instanceof Error ? err.message : 'Não foi possível concluir.');
+    } finally {
+      setChanceBusy(false);
     }
   };
 
@@ -304,6 +322,26 @@ export function PeopleTab({ adminToken }: PeopleTabProps) {
           Apagar cadastros antigos
         </button>
         {groupResult && <p className="text-xs text-emerald-300">{groupResult}</p>}
+        <div className="border border-dashed border-red-700/70 rounded-xl p-3.5 space-y-2 mt-2">
+          <p className="text-sm font-bold text-white">🔄 Segunda chance</p>
+          <p className="text-xs text-zinc-400">Saiu do grupo e entrou na lista de restrição? Cola o número aqui pra tirar ela da lista e poder voltar.</p>
+          <input
+            type="tel"
+            value={chancePhone}
+            onChange={(e) => setChancePhone(e.target.value)}
+            placeholder="+55 11 99999-9999"
+            className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-[#09090B] border border-zinc-800 rounded-xl text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500"
+          />
+          <button
+            type="button"
+            onClick={() => void giveSecondChance()}
+            disabled={chanceBusy || !chancePhone.trim()}
+            className="w-full rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white text-sm font-semibold px-4 py-2.5"
+          >
+            {chanceBusy ? 'Tirando da lista...' : 'Dar segunda chance'}
+          </button>
+          {chanceResult && <p className="text-xs text-emerald-300">{chanceResult}</p>}
+        </div>
       </div>
 
       <div className="bg-[#121318] border border-zinc-800/90 rounded-2xl p-5 space-y-3">

@@ -522,6 +522,17 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json({ ok: true });
   });
 
+  app.post('/api/admin/people/second-chance', requireAdmin, (req, res) => {
+    const phone = normalizePhone(String(req.body?.phone || ''));
+    if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }
+    const cfg = configStore.get();
+    const before = cfg.blacklistPhones || [];
+    const after = before.filter((n) => String(n).replace(/\D/g, '') !== phone);
+    const removed = before.length - after.length;
+    if (removed > 0) configStore.update({ blacklistPhones: after });
+    res.json({ ok: true, removed: removed > 0 });
+  });
+
   app.post('/api/admin/people/clear-old-approved', requireAdmin, (req, res) => {
     const before = String(req.body?.before || '');
     if (!before) { res.status(400).json({ error: 'Informe a data de corte.' }); return; }
