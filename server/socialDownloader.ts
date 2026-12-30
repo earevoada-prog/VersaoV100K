@@ -1894,8 +1894,15 @@ async function verifyDownloadedMediaWithFfprobe(
 async function resolveTikTokCandidates(
   url: URL,
   externalSignal?: AbortSignal,
-  skipTikwm = false
-): Promise<{ candidates: ResolvedMediaCandidate[]; canonicalUrl: URL; sawPhotoOnly: boolean }> {
+  opts?: { skipTikwm?: boolean; tikwmOnly?: boolean }
+): Promise<{
+  candidates: ResolvedMediaCandidate[];
+  // Versões com marca d'água (wmplay/downloadAddr): só último recurso,
+  // depois de todas as vias limpas (tikwm play/hdplay, yt-dlp, SnapSave/HTML).
+  watermarkedCandidates: ResolvedMediaCandidate[];
+  canonicalUrl: URL;
+  sawPhotoOnly: boolean;
+}> {
   let targetUrl = url;
   if (/^(?:vxtiktok|tiktxk|tnktok|tfxktok)\.com$/i.test(url.hostname.replace(/^www\./, ''))) {
     targetUrl = new URL(`https://www.tiktok.com${url.pathname}${url.search}`);
@@ -1912,15 +1919,16 @@ async function resolveTikTokCandidates(
 
   const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl.toString())}&hd=1`;
   const candidates: ResolvedMediaCandidate[] = [];
+  const watermarkedCandidates: ResolvedMediaCandidate[] = [];
   const seen = new Set<string>();
   let sawPhotoOnly = /\/photo\//i.test(targetUrl.pathname);
-  const addCandidate = (cand: ResolvedMediaCandidate) => {
+  const addCandidate = (cand: ResolvedMediaCandidate, watermarked = false) => {
     if (!cand.mediaUrl || seen.has(cand.mediaUrl)) return;
     seen.add(cand.mediaUrl);
-    candidates.push(cand);
+    (watermarked ? watermarkedCandidates : candidates).push(cand);
   };
 
-  if (!skipTikwm) {
+  if (!opts?.skipTikwm) {
     try {
       throwIfAborted(externalSignal);
       const data = (await withTikwmThrottle(
@@ -1939,9 +1947,11 @@ async function resolveTikTokCandidates(
       };
 
       if (data.code === 0 && data.data) {
-        // Prefer watermark-free `play` (576p/720p, ~2-4MB) before heavy 1080p60 `hdplay` for 3x faster download & decode at 512x512 HD
-        const rawOrdered = [data.data.play, data.data.hdplay, data.data.wmplay];
-        const vidUrls = rawOrdered.filter(
+        // Sem marca primeiro: `play` (576p/720p, ~2-4MB) antes do `hdplay`
+        // pesado. O `wmplay` (com marca) NÃO entra aqui: fica guardado como
+        // último recurso absoluto, depois do yt-dlp e das outras vias limpas.
+        const cleanOrdered = [data.data.play, data.data.hdplay];
+        const vidUrls = cleanOrdered.filter(
           (u): u is string =>
             typeof u === 'string' && u.length > 0 && !/\.(?:mp3|m4a|aac|ogg)(?:\?|$)/i.test(u)
         );
@@ -1950,16 +1960,38 @@ async function resolveTikTokCandidates(
           const absoluteVideo = rawVideo.startsWith('/') ? `https://www.tikwm.com${rawVideo}` : rawVideo;
           addCandidate({ mediaUrl: absoluteVideo, isVideo: true, title: data.data.title?.slice(0, 60) });
         }
-        if (data.data.images?.length && candidates.length === 0) {
+        const wm = data.data.wmplay;
+        if (
+          typeof wm === 'string' &&
+          wm.length > 0 &&
+          !/\.(?:mp3|m4a|aac|ogg)(?:\?|$)/i.test(wm) &&
+          !(data.data.images?.length && wm.includes('/music/'))
+        ) {
+          const absoluteWm = wm.startsWith('/') ? `https://www.tikwm.com${wm}` : wm;
+          addCandidate(
+            { mediaUrl: absoluteWm, isVideo: true, title: data.data.title?.slice(0, 60) },
+            true
+          );
+        }
+        if (data.data.images?.length && candidates.length === 0 && watermarkedCandidates.length === 0) {
           sawPhotoOnly = true;
         }
-        if (candidates.length > 0) {
-          return { candidates, canonicalUrl: targetUrl, sawPhotoOnly: false };
+        if (candidates.length > 0 || opts?.tikwmOnly) {
+          return {
+            candidates,
+            watermarkedCandidates,
+            canonicalUrl: targetUrl,
+            sawPhotoOnly: candidates.length > 0 ? false : sawPhotoOnly,
+          };
         }
       }
     } catch (err) {
       if (externalSignal?.aborted) throw err;
     }
+  }
+
+  if (opts?.tikwmOnly) {
+    return { candidates, watermarkedCandidates, canonicalUrl: targetUrl, sawPhotoOnly };
   }
 
   if (process.env.COBALT_API_URL?.trim()) {
@@ -1998,11 +2030,8 @@ async function resolveTikTokCandidates(
       cookieJarPath,
       externalSignal
     );
-    const matches = [
-      ...html.matchAll(/"playAddr":"(https:[^"]+)"/g),
-      ...html.matchAll(/"downloadAddr":"(https:[^"]+)"/g),
-    ];
-    for (const m of matches) {
+    // playAddr é a versão limpa; downloadAddr vem com marca e fica por último.
+    for (const m of html.matchAll(/"playAddr":"(https:[^"]+)"/g)) {
       if (m[1]) {
         usedCookieJar = true;
         addCandidate({
@@ -2010,6 +2039,19 @@ async function resolveTikTokCandidates(
           isVideo: true,
           cookieFilePath: cookieJarPath,
         });
+      }
+    }
+    for (const m of html.matchAll(/"downloadAddr":"(https:[^"]+)"/g)) {
+      if (m[1]) {
+        usedCookieJar = true;
+        addCandidate(
+          {
+            mediaUrl: decodeHtmlAndJsonUrl(m[1]),
+            isVideo: true,
+            cookieFilePath: cookieJarPath,
+          },
+          true
+        );
       }
     }
   } catch (err) {
@@ -2022,7 +2064,7 @@ async function resolveTikTokCandidates(
     safeUnlink(cookieJarPath);
   }
 
-  return { candidates, canonicalUrl: targetUrl, sawPhotoOnly };
+  return { candidates, watermarkedCandidates, canonicalUrl: targetUrl, sawPhotoOnly };
 }
 
 // ==========================================
@@ -3109,8 +3151,42 @@ async function resolveAndDownloadInstagramFallbacks(
 
 
 // ==========================================
-// Pinterest (só modo foto): imagem, GIF ou vídeo do pin
+// Pinterest: foto/GIF/vídeo no modo foto; no modo áudio, só vídeo com som
 // ==========================================
+
+const PINTEREST_NO_AUDIO_MSG =
+  'Esse vídeo do Pinterest não tem áudio. Usa o modo Foto pra ele.';
+const PINTEREST_NO_VIDEO_MSG =
+  'Esse pin do Pinterest não tem vídeo com áudio. Usa o modo Foto pra ele.';
+
+// Som de verdade na faixa de áudio (não só a faixa existir): volumedetect,
+// valendo o ÚLTIMO relatório (o primeiro pode vir com n_samples: 0).
+// Sem leitura conclusiva, não recusa aqui — a conferência final da
+// conversão (stickerEngine) barra o mudo do mesmo jeito.
+async function verifyAudioTrackHasSound(
+  filePath: string,
+  externalSignal?: AbortSignal
+): Promise<boolean> {
+  try {
+    const { stderr } = await execFileAsync(
+      'ffmpeg',
+      ['-hide_banner', '-nostats', '-i', filePath, '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-'],
+      { timeout: 8000, signal: externalSignal }
+    );
+    const samples = [...stderr.matchAll(/n_samples:\s*(\d+)/gi)];
+    const lastSamples = samples[samples.length - 1];
+    if (lastSamples && Number(lastSamples[1]) <= 0) return false;
+    const maxVols = [...stderr.matchAll(/max_volume:\s*(-inf|[-+]?\d+(?:\.\d+)?)\s*dB/gi)];
+    const lastMax = maxVols[maxVols.length - 1];
+    if (!lastMax) return true;
+    if (lastMax[1].toLowerCase() === '-inf') return false;
+    const maxDb = Number(lastMax[1]);
+    return !(Number.isFinite(maxDb) && maxDb <= -78);
+  } catch (err) {
+    if (externalSignal?.aborted) throw err;
+    return true;
+  }
+}
 
 async function fetchPinterestPinHtml(
   startUrl: URL,
@@ -3232,13 +3308,16 @@ function extractPinterestCandidates(html: string): PinterestCandidate[] {
   return Array.from(byUrl.values()).sort((a, b) => b.score - a.score);
 }
 
-async function downloadPinterestPhotoMedia(
+async function downloadPinterestMedia(
   url: URL,
   maxBytes: number,
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  requireAudio = false
 ): Promise<DownloadedMedia> {
   const { finalUrl, html } = await fetchPinterestPinHtml(url, externalSignal);
   const candidates = html ? extractPinterestCandidates(html) : [];
+  let sawVideoWithoutSound = false;
+  let sawNonVideo = false;
 
   for (const cand of candidates.slice(0, 8)) {
     throwIfAborted(externalSignal);
@@ -3250,6 +3329,18 @@ async function downloadPinterestPhotoMedia(
           : await streamMediaToFile(cand.mediaUrl, '.mp4', maxBytes, 'pinterest', undefined, externalSignal);
         const verified = await verifyDownloadedMediaWithFfprobe(saved.filePath, externalSignal);
         if (!verified.playable) {
+          safeUnlink(saved.filePath);
+          continue;
+        }
+        if (requireAudio && !verified.hasAudio) {
+          // Modo áudio: vídeo do Pinterest sem faixa de áudio é barrado.
+          sawVideoWithoutSound = true;
+          safeUnlink(saved.filePath);
+          continue;
+        }
+        if (requireAudio && !(await verifyAudioTrackHasSound(saved.filePath, externalSignal))) {
+          // Tem faixa, mas está muda: também não passa no modo áudio.
+          sawVideoWithoutSound = true;
           safeUnlink(saved.filePath);
           continue;
         }
@@ -3265,6 +3356,11 @@ async function downloadPinterestPhotoMedia(
             videoCodec: verified.videoCodec,
           },
         };
+      }
+      if (requireAudio) {
+        // Foto/GIF não entra no modo áudio.
+        sawNonVideo = true;
+        continue;
       }
       // Imagem/GIF: baixa direto (streamMediaToFile recusa image/*, é do modo áudio)
       ensureTmpDir();
@@ -3325,8 +3421,25 @@ async function downloadPinterestPhotoMedia(
   }
 
   // Reserva: yt-dlp entende pin de vídeo.
-  const yt = await resolveViaYtDlp(finalUrl, 'pinterest', Math.round(maxBytes / (1024 * 1024)), externalSignal, false);
-  if (yt) return yt;
+  const yt = await resolveViaYtDlp(
+    finalUrl,
+    'pinterest',
+    Math.round(maxBytes / (1024 * 1024)),
+    externalSignal,
+    requireAudio
+  );
+  if (yt) {
+    if (requireAudio && !(await verifyAudioTrackHasSound(yt.filePath, externalSignal))) {
+      safeUnlink(yt.filePath);
+      throw new Error(PINTEREST_NO_AUDIO_MSG);
+    }
+    return yt;
+  }
+  if (requireAudio) {
+    if (sawVideoWithoutSound) throw new Error(PINTEREST_NO_AUDIO_MSG);
+    if (sawNonVideo) throw new Error(PINTEREST_NO_VIDEO_MSG);
+    throw new Error('Não foi possível baixar o vídeo desse pin do Pinterest. Tente outro link.');
+  }
   throw new Error('Não foi possível baixar a foto ou GIF desse pin do Pinterest. Tente outro link.');
 }
 
@@ -3344,7 +3457,9 @@ export async function downloadSocialMedia(
   photoMode = false
 ): Promise<DownloadedMedia> {
   throwIfAborted(externalSignal);
-  const check = validateSocialMediaUrl(rawUrl, { allowPinterest: photoMode });
+  // Pinterest nos dois modos do site; no áudio (requireAudio), o download
+  // abaixo só aceita vídeo com som real.
+  const check = validateSocialMediaUrl(rawUrl, { allowPinterest: photoMode || requireAudio });
   if (!check.valid) {
     throw new Error(check.reason);
   }
@@ -3355,7 +3470,7 @@ export async function downloadSocialMedia(
   const maxBytes = safeMaxMb * 1024 * 1024;
   const { url, platform } = check;
   if (platform === 'pinterest') {
-    return downloadPinterestPhotoMedia(url, maxBytes, externalSignal);
+    return downloadPinterestMedia(url, maxBytes, externalSignal, !photoMode && requireAudio);
   }
   let sawSilentVideo = false;
   let sawRejectedNonVideo = false;
@@ -3540,10 +3655,15 @@ export async function downloadSocialMedia(
       throw new Error('Não foi possível baixar esse vídeo direto do TikTok.');
     }
 
-    const { candidates, canonicalUrl: canonicalTtUrl, sawPhotoOnly } = await resolveTikTokCandidates(
-      url,
-      externalSignal
-    );
+    // Ordem sem marca: tikwm limpo (play/hdplay) -> yt-dlp -> corrida
+    // Cobalt/SnapSave/HTML (playAddr) -> com marca só no fim (downloadAddr,
+    // depois wmplay como último recurso absoluto).
+    const {
+      candidates,
+      watermarkedCandidates: wmplayCandidates,
+      canonicalUrl: canonicalTtUrl,
+      sawPhotoOnly,
+    } = await resolveTikTokCandidates(url, externalSignal, { tikwmOnly: true });
     let foundPhotoSlideshow = sawPhotoOnly;
     for (const cand of candidates) {
       if (!cand.isVideo) {
@@ -3554,7 +3674,11 @@ export async function downloadSocialMedia(
       if (hit) return hit;
     }
 
+    const yt = await resolveViaYtDlp(canonicalTtUrl, 'tiktok', safeMaxMb, externalSignal, requireAudio);
+    if (yt) return yt;
+
     // Race TikTok backup resolvers (Cobalt + SnapSaveApp + HTML mirrors) concurrently when tikwm misses
+    let downloadAddrCandidates: ResolvedMediaCandidate[] = [];
     const fallbackRace = await raceResolversAndDownload(
       [
         process.env.COBALT_API_URL?.trim()
@@ -3563,9 +3687,10 @@ export async function downloadSocialMedia(
               .catch(() => [])
           : Promise.resolve([]),
         resolveViaSnapSaveApp(canonicalTtUrl, false, externalSignal).catch(() => []),
-        resolveTikTokCandidates(canonicalTtUrl, externalSignal, true)
+        resolveTikTokCandidates(canonicalTtUrl, externalSignal, { skipTikwm: true })
           .then((r) => {
             if (r.sawPhotoOnly) foundPhotoSlideshow = true;
+            downloadAddrCandidates = r.watermarkedCandidates;
             return r.candidates;
           })
           .catch(() => []),
@@ -3578,8 +3703,12 @@ export async function downloadSocialMedia(
     if (fallbackRace.sawImageOnly) foundPhotoSlideshow = true;
     if (fallbackRace.hit) return fallbackRace.hit;
 
-    const yt = await resolveViaYtDlp(canonicalTtUrl, 'tiktok', safeMaxMb, externalSignal, requireAudio);
-    if (yt) return yt;
+    // Último recurso, com marca: downloadAddr do HTML e, por fim, o wmplay.
+    for (const cand of [...downloadAddrCandidates, ...wmplayCandidates]) {
+      if (!cand.isVideo) continue;
+      const hit = await tryDownloadCandidate(cand, 'tiktok');
+      if (hit) return hit;
+    }
 
     if ((foundPhotoSlideshow || sawRejectedNonVideo) && !sawSilentVideo) {
       throw new Error('Apenas vídeos são aceitos — esse link do TikTok é uma postagem de fotos.');

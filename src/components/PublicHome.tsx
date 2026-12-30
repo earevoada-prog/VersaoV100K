@@ -513,19 +513,15 @@ export function PublicHome({
       const parsed = new URL(/^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
       const host = parsed.hostname.toLowerCase();
       if (SUPPORTED_LINK_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) return true;
-      // Pinterest só no modo foto.
-      return (
-        isPhotoMode &&
-        (host === 'pin.it' || /(^|\.)pinterest\.[a-z]{2,}(\.[a-z]{2})?$/.test(host))
-      );
+      // Pinterest nos dois modos; no áudio, o servidor barra vídeo sem som.
+      return host === 'pin.it' || /(^|\.)pinterest\.[a-z]{2,}(\.[a-z]{2})?$/.test(host);
     } catch {
       return false;
     }
   }
 
-  const supportedLinkMsg = isPhotoMode
-    ? '⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram, X ou Pinterest.'
-    : '⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram ou X.';
+  const supportedLinkMsg =
+    '⚠️ Esse link não é aceito. Só pode link do TikTok, Instagram, X ou Pinterest.';
 
   function looksLikeLink(rawText: string): boolean {
     const text = rawText.trim();
@@ -786,11 +782,7 @@ export function PublicHome({
 
     const trimmedUrl = url.trim();
     if (!trimmedUrl) {
-      setSubmitError(
-        isPhotoMode
-          ? 'Cole um link do TikTok, Instagram, X ou Pinterest.'
-          : 'Cole um link do TikTok, Instagram ou X.'
-      );
+      setSubmitError('Cole um link do TikTok, Instagram, X ou Pinterest.');
       urlInputRef.current?.focus();
       return;
     }

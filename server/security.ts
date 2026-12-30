@@ -156,7 +156,8 @@ export function validateSocialMediaUrl(
   }
 
   const platform = classifyPlatformHost(host);
-  // Pinterest só entra no modo foto; áudio/grupo continuam TikTok/Instagram/X.
+  // Pinterest entra nos modos do site (foto sempre; áudio só com som real,
+  // conferido no download). Grupo continua TikTok/Instagram/X.
   if (platform === 'web' || (platform === 'pinterest' && !opts?.allowPinterest)) {
     return {
       valid: false,

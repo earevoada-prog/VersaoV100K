@@ -6514,7 +6514,8 @@ class WhatsAppBotManager extends EventEmitter {
     personPhone?: string;
   }): PublicWebJobStatus {
     const isPhotoMode = params.mode === 'foto';
-    const check = validateSocialMediaUrl(params.url, { allowPinterest: isPhotoMode });
+    // Pinterest nos dois modos do site; no áudio, o download barra vídeo sem som.
+    const check = validateSocialMediaUrl(params.url, { allowPinterest: true });
     if (!check.valid) {
       throw new Error(check.reason);
     }
