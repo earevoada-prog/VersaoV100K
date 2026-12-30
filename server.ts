@@ -16,7 +16,6 @@ import {
   verifyAdminPasscode,
 } from './server/adminAuth.ts';
 import { accessControl, formatPhone, normalizePhone } from './server/accessControl.ts';
-import { suggestionsStore } from './server/suggestions.ts';
 import { stickerPreviewPath } from './server/stickerPreviews.ts';
 import { configStore, type BotConfig } from './server/configStore.ts';
 import { resolveSafeTempPath, validateUploadedMediaFile, validateUploadedPhotoFile } from './server/security.ts';
@@ -234,25 +233,6 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     });
   });
 
-
-  // Caixinha de sugestões: só pessoa liberada/logada envia (token validado
-  // no servidor); a sugestão fica ligada ao cadastro dela.
-  app.post('/api/public/suggestions', (req, res) => {
-    const person = accessControl.verifyToken(req.header('x-access-token'));
-    if (!person) {
-      res.status(401).json({
-        error: 'Acesso não liberado. Entre com seu número e peça liberação no grupo.',
-      });
-      return;
-    }
-    const text = typeof req.body?.text === 'string' ? req.body.text : '';
-    const result = suggestionsStore.add(person.phone, person.name || '', text);
-    if (!result.ok) {
-      res.status(result.status).json({ error: result.error });
-      return;
-    }
-    res.status(201).json({ ok: true });
-  });
 
   app.post('/api/public/stickers', (req, res) => {
     const person = accessControl.verifyToken(req.header('x-access-token'));
@@ -478,20 +458,6 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
         lastUsedAt: person.lastUsedAt,
         stickersCount: person.stickersCount,
         history: [...person.history].reverse(),
-      })),
-    });
-  });
-
-  app.get('/api/admin/suggestions', requireAdmin, (_req, res) => {
-    res.json({
-      suggestions: suggestionsStore.list().map((s) => ({
-        id: s.id,
-        // Nome atual do cadastro (se houver) e número completo: o ADM
-        // precisa saber quem mandou.
-        name: accessControl.get(s.phone)?.name || s.name || '',
-        phone: formatPhone(s.phone),
-        text: s.text,
-        at: s.at,
       })),
     });
   });

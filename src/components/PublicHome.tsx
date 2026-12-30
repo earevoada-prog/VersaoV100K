@@ -21,7 +21,6 @@ import {
   requestAccess,
   setAccessToken,
   submitPublicSticker,
-  submitSuggestion,
   submitUploadedSticker,
   verifyAccessToken,
 } from '../api';
@@ -368,29 +367,6 @@ export function PublicHome({
   const [accessGroupLink, setAccessGroupLink] = useState<string | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [accessBusy, setAccessBusy] = useState(false);
-  // Caixinha de sugestões (só liberado): ícone flutuante + telinha.
-  const [suggestionOpen, setSuggestionOpen] = useState(false);
-  const [suggestionText, setSuggestionText] = useState('');
-  const [suggestionBusy, setSuggestionBusy] = useState(false);
-  const [suggestionError, setSuggestionError] = useState<string | null>(null);
-  const [suggestionSent, setSuggestionSent] = useState(false);
-
-  const handleSuggestionSubmit = async () => {
-    if (suggestionBusy || suggestionText.trim().length < 3) return;
-    setSuggestionBusy(true);
-    setSuggestionError(null);
-    try {
-      await submitSuggestion(suggestionText.trim());
-      setSuggestionSent(true);
-      setSuggestionText('');
-    } catch (err) {
-      setSuggestionError(
-        err instanceof Error ? err.message : 'Não foi possível enviar sua sugestão agora.'
-      );
-    } finally {
-      setSuggestionBusy(false);
-    }
-  };
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -1427,99 +1403,6 @@ export function PublicHome({
           © {new Date().getFullYear()} {publicState.botName || 'Neitan'} · Todos os direitos reservados
         </p>
       </footer>
-
-      {/* Caixinha de sugestões: ícone flutuante só para liberado/logado */}
-      {accessState === 'granted' && !suggestionOpen && (
-        <div className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 flex items-center gap-2">
-          <span className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-zinc-900 shadow-[0_4px_14px_rgba(0,0,0,0.45)]">
-            Sugestões
-          </span>
-          <button
-            type="button"
-            aria-label="Abrir caixinha de sugestões"
-            title="Caixinha de sugestões"
-            onClick={() => {
-              setSuggestionOpen(true);
-              setSuggestionSent(false);
-              setSuggestionError(null);
-            }}
-            className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-[26px] shadow-[0_4px_14px_rgba(0,0,0,0.5)] transition-colors hover:bg-red-500"
-          >
-            💡
-          </button>
-        </div>
-      )}
-
-      {accessState === 'granted' && suggestionOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-center"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Caixinha de sugestões"
-          onClick={() => setSuggestionOpen(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-white/10 bg-[#111113] p-5 shadow-[0_20px_50px_rgba(0,0,0,0.55)]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-base font-bold text-white">💡 Caixinha de sugestões</h2>
-              <button
-                type="button"
-                aria-label="Fechar"
-                onClick={() => setSuggestionOpen(false)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-zinc-900 hover:text-white"
-              >
-                <X className="h-[18px] w-[18px]" />
-              </button>
-            </div>
-            {suggestionSent ? (
-              <div className="mt-4 space-y-4">
-                <p className="inline-flex items-center gap-2 text-sm font-medium text-emerald-300">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Sugestão enviada! Obrigado pela ideia.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setSuggestionOpen(false)}
-                  className="w-full rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-red-500"
-                >
-                  Fechar
-                </button>
-              </div>
-            ) : (
-              <div className="mt-2 space-y-3">
-                <p className="text-[13px] leading-relaxed text-zinc-300">
-                  Tem uma ideia pra melhorar o site? Manda aqui que o ADM vê.
-                </p>
-                <textarea
-                  value={suggestionText}
-                  onChange={(e) => setSuggestionText(e.target.value)}
-                  placeholder="Escreva sua sugestão..."
-                  maxLength={500}
-                  rows={4}
-                  autoFocus
-                  className="w-full resize-none rounded-xl border border-zinc-800 bg-[#1d1d1f] px-4 py-3 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-red-500"
-                />
-                {suggestionError && (
-                  <p className="rounded-xl border border-red-800/60 bg-red-950/50 px-3.5 py-3 text-xs text-red-300">
-                    {suggestionError}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  disabled={suggestionBusy || suggestionText.trim().length < 3}
-                  onClick={() => void handleSuggestionSubmit()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-red-500 disabled:opacity-50"
-                >
-                  {suggestionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  Enviar sugestão
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
     </div>
   );
