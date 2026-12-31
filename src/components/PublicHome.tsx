@@ -906,6 +906,7 @@ export function PublicHome({
       <div className="relative min-h-[100dvh] overflow-hidden bg-black text-white">
         <video className="absolute inset-0 h-full w-full object-cover" src="/assets/fundo-ano-novo.mp4" poster="/assets/fundo-ano-novo.jpg" autoPlay muted loop playsInline preload="auto" ref={(el) => { if (el) { el.muted = true; el.play().catch(() => {}); } }} />
         <div className="absolute inset-0 bg-black/35" />
+        <div className="absolute left-0 right-0 top-4 z-20 flex justify-center"><ChannelViewsCounter /></div>
         <div className="relative z-10 flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center">
           <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight [text-shadow:0_2px_16px_rgba(0,0,0,0.8)]">Estamos em intervalo</h1>
           <div className="mt-4 h-[3px] w-14 rounded-full bg-red-600" />
