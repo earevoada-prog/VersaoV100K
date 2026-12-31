@@ -4254,7 +4254,13 @@ class WhatsAppBotManager extends EventEmitter {
             console.log('[blacklist] falha ao remover:', (err as Error).message);
           });
           this.groupMetadataCache.delete(groupJid);
-          return;
+          // Quem entrou junto e nao esta na lista negra continua recebendo
+          // as boas-vindas normalmente (antes o retorno aqui engolia todo mundo).
+          const removedSet = new Set(toRemove);
+          for (let i = participantEntries.length - 1; i >= 0; i -= 1) {
+            if (removedSet.has(participantEntries[i].primary)) participantEntries.splice(i, 1);
+          }
+          if (participantEntries.length === 0) return;
         }
       }
 
