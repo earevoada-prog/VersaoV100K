@@ -1160,6 +1160,7 @@ class WhatsAppBotManager extends EventEmitter {
     { jids: string[]; timer: NodeJS.Timeout; sock: WASocket; firstQueuedAt: number }
   >();
   private recentWelcomedParticipants = new Map<string, number>();
+  private lastGroupMessageKeys = new Map<string, { remoteJid: string; id: string; fromMe: boolean; participant?: string }>();
   private flushingWelcomeGroups = new Set<string>();
   private knownNewsletterJids = new Set<string>();
   private webJobs = new Map<string, PublicWebJobStatus>();
@@ -3151,6 +3152,14 @@ class WhatsAppBotManager extends EventEmitter {
             if ((this.processedCommandMsgIds.get(dedupId) || 0) > nowMs) continue;
             this.processedCommandMsgIds.set(dedupId, nowMs + 10 * 60 * 1000);
           }
+          if (msg.key?.remoteJid?.endsWith('@g.us') && msg.key?.id) {
+            this.lastGroupMessageKeys.set(msg.key.remoteJid, {
+              remoteJid: msg.key.remoteJid,
+              id: msg.key.id,
+              fromMe: Boolean(msg.key.fromMe),
+              participant: msg.key.participant || undefined,
+            });
+          }
           this.handleIncomingMessage(sock, msg).catch((err) => {
             this.addLog('error', `Erro ao processar mensagem: ${(err as Error).message}`);
           });
@@ -4146,7 +4155,9 @@ class WhatsAppBotManager extends EventEmitter {
     if (!groupJid) throw new Error('Grupo de boas-vindas nao configurado.');
     const sock = this.sock;
     const joiners = new Set<string>();
+    let historySeen = 0;
     const onHistory = (payload: { messages?: unknown[] }) => {
+      historySeen += (payload.messages || []).length;
       for (const raw of payload.messages || []) {
         const msg = raw as {
           key?: { remoteJid?: string; participant?: string };
@@ -4171,11 +4182,12 @@ class WhatsAppBotManager extends EventEmitter {
     };
     sock.ev.on('messaging-history.set', onHistory as never);
     try {
-      const anchorKey = {
+      const anchorKey = this.lastGroupMessageKeys.get(groupJid) || {
         remoteJid: groupJid,
         id: '3EB0' + Math.random().toString(16).slice(2, 18).toUpperCase(),
         fromMe: false,
       };
+      console.log('[welcome] historico ancora real:', Boolean(this.lastGroupMessageKeys.get(groupJid)));
       await sock.fetchMessageHistory(200, anchorKey as never, Math.floor(Date.now() / 1000)).catch((err: Error) => {
         console.log('[welcome] fetchMessageHistory falhou:', err.message);
       });
@@ -4194,7 +4206,7 @@ class WhatsAppBotManager extends EventEmitter {
       if (memberIds.size > 0 && !memberIds.has(jid)) return false;
       return true;
     });
-    console.log('[welcome] recuperacao desde', new Date(sinceMs).toISOString(), 'achou', joiners.size, 'elegiveis', eligible.length);
+    console.log('[welcome] recuperacao desde', new Date(sinceMs).toISOString(), 'historico', historySeen, 'achou', joiners.size, 'elegiveis', eligible.length);
     if (eligible.length === 0) return { found: joiners.size, welcomed: 0 };
     const { text, mentions } = buildGroupWelcomeMessage({
       participantJids: eligible,
