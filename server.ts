@@ -522,6 +522,17 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
     res.json({ ok: true });
   });
 
+  app.post('/api/admin/welcome-since', requireAdmin, async (req, res) => {
+    const sinceMs = Number(req.body?.sinceMs || 0);
+    if (!sinceMs) { res.status(400).json({ error: 'Informe sinceMs.' }); return; }
+    try {
+      const result = await whatsappBot.welcomeJoinersSince(sinceMs);
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
   app.post('/api/admin/people/second-chance', requireAdmin, (req, res) => {
     const phone = normalizePhone(String(req.body?.phone || ''));
     if (!phone) { res.status(400).json({ error: 'Número inválido.' }); return; }

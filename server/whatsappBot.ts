@@ -4135,6 +4135,81 @@ class WhatsAppBotManager extends EventEmitter {
     this.pendingWelcomeBatches.clear();
   }
 
+
+  // Recupera quem entrou no grupo desde um horario (historico do WhatsApp)
+  // e manda as boas-vindas marcando todo mundo. Usado quando uma entrada
+  // passou sem boas-vindas.
+  async welcomeJoinersSince(sinceMs: number): Promise<{ found: number; welcomed: number }> {
+    if (!this.sock || this.state !== 'connected') throw new Error('Bot desconectado.');
+    const cfg = configStore.get();
+    const groupJid = cfg.welcomeGroupJid || cfg.targetGroupJid;
+    if (!groupJid) throw new Error('Grupo de boas-vindas nao configurado.');
+    const sock = this.sock;
+    const joiners = new Set<string>();
+    const onHistory = (payload: { messages?: unknown[] }) => {
+      for (const raw of payload.messages || []) {
+        const msg = raw as {
+          key?: { remoteJid?: string; participant?: string };
+          messageTimestamp?: number | string;
+          messageStubType?: number;
+          messageStubParameters?: string[];
+          participant?: string;
+        };
+        if (msg.key?.remoteJid !== groupJid) continue;
+        const ts = Number(msg.messageTimestamp || 0) * 1000;
+        if (!ts || ts < sinceMs) continue;
+        if (msg.messageStubType !== 27 && msg.messageStubType !== 31) continue;
+        for (const param of msg.messageStubParameters || []) {
+          const clean = String(param).trim().replace(/:[^@]+(?=@)/, '');
+          if (clean.includes('@')) joiners.add(clean);
+        }
+        const participant = msg.participant || msg.key?.participant;
+        if (participant && (msg.messageStubParameters || []).length === 0) {
+          joiners.add(String(participant).trim().replace(/:[^@]+(?=@)/, ''));
+        }
+      }
+    };
+    sock.ev.on('messaging-history.set', onHistory as never);
+    try {
+      const anchorKey = {
+        remoteJid: groupJid,
+        id: '3EB0' + Math.random().toString(16).slice(2, 18).toUpperCase(),
+        fromMe: false,
+      };
+      await sock.fetchMessageHistory(200, anchorKey as never, Math.floor(Date.now() / 1000)).catch((err: Error) => {
+        console.log('[welcome] fetchMessageHistory falhou:', err.message);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 15000));
+    } finally {
+      sock.ev.off('messaging-history.set', onHistory as never);
+    }
+    const botIds = this.getBotUserIdentifiers(sock);
+    const blacklist = new Set((cfg.blacklistPhones || []).map((n) => String(n).replace(/\D/g, '')));
+    const meta = await this.getCachedGroupMetadata(groupJid, true).catch(() => undefined);
+    const memberIds = new Set((meta?.participants || []).map((pt) => pt.id));
+    const eligible = [...joiners].filter((jid) => {
+      const user = this.extractJidUserPart(jid);
+      if (!user || botIds.has(user)) return false;
+      if (blacklist.has(user.replace(/\D/g, ''))) return false;
+      if (memberIds.size > 0 && !memberIds.has(jid)) return false;
+      return true;
+    });
+    console.log('[welcome] recuperacao desde', new Date(sinceMs).toISOString(), 'achou', joiners.size, 'elegiveis', eligible.length);
+    if (eligible.length === 0) return { found: joiners.size, welcomed: 0 };
+    const { text, mentions } = buildGroupWelcomeMessage({
+      participantJids: eligible,
+      groupName: cfg.welcomeGroupName || meta?.subject || 'nosso grupo',
+      botName: cfg.botName || 'Neitan',
+      template: cfg.welcomeMessage || DEFAULT_WELCOME_MESSAGE,
+      botLink: cfg.welcomeBotLink || '',
+      channelLink: cfg.welcomeChannelLink || cfg.targetChannelInviteLink || '',
+    });
+    await sock.sendMessage(groupJid, { text, mentions }, { useCachedGroupMetadata: true });
+    configStore.recordWelcome();
+    this.addLog('info', `Boas-vindas de recuperacao enviadas para ${mentions.length} novo(s) membro(s).`, cfg.welcomeGroupName || '');
+    return { found: joiners.size, welcomed: mentions.length };
+  }
+
   private async handleGroupParticipantsUpdate(
     sock: WASocket,
     ev: {
@@ -4230,6 +4305,7 @@ class WhatsAppBotManager extends EventEmitter {
       if (ev.action !== 'add') {
         return;
       }
+      console.log('[welcome] entrada no grupo:', groupJid, participantEntries.map((e) => e.primary).join(','));
 
       const cfg = configStore.get();
 
