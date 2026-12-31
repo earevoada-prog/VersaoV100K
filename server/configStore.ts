@@ -96,6 +96,8 @@ export interface BotConfig {
   stats: BotStats;
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  breakPauseAt: string;
+  breakResumeAt: string;
   adminPasscodeHash?: string;
   customized?: boolean;
 }
@@ -200,6 +202,8 @@ export const DEFAULT_CONFIG: BotConfig = {
   },
   maintenanceMode: false,
   maintenanceMessage: 'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.',
+  breakPauseAt: '2026-12-31T21:20:00.000Z',
+  breakResumeAt: '2027-01-01T12:00:00.000Z',
   adminPasscodeHash: DEFAULT_ADMIN_PASSCODE_HASH,
   customized: false,
 };
@@ -538,6 +542,8 @@ export class ConfigStore {
         typeof parsed.maintenanceMessage === 'string' && parsed.maintenanceMessage.trim()
           ? parsed.maintenanceMessage.trim().slice(0, 240)
           : DEFAULT_CONFIG.maintenanceMessage,
+      breakPauseAt: typeof parsed.breakPauseAt === 'string' ? parsed.breakPauseAt : DEFAULT_CONFIG.breakPauseAt,
+      breakResumeAt: typeof parsed.breakResumeAt === 'string' ? parsed.breakResumeAt : DEFAULT_CONFIG.breakResumeAt,
       customized: Boolean(parsed.customized || groups.length > 0),
     };
   }
@@ -739,6 +745,8 @@ export class ConfigStore {
         typeof patch.maintenanceMessage === 'string' && patch.maintenanceMessage.trim()
           ? patch.maintenanceMessage.trim().slice(0, 240)
           : this.config.maintenanceMessage,
+      breakPauseAt: typeof patch.breakPauseAt === 'string' ? patch.breakPauseAt : this.config.breakPauseAt,
+      breakResumeAt: typeof patch.breakResumeAt === 'string' ? patch.breakResumeAt : this.config.breakResumeAt,
       adminPasscodeHash: this.config.adminPasscodeHash || DEFAULT_ADMIN_PASSCODE_HASH,
       customized: true,
     };
@@ -1019,3 +1027,13 @@ export class ConfigStore {
 }
 
 export const configStore = new ConfigStore();
+
+
+export const BREAK_MESSAGE =
+  '🎆 Estamos em intervalo de Ano Novo! O Neitan pausou pra todo mundo curtir a virada. Voltamos dia 1º às 9h da manhã. Feliz Ano Novo! 🥂';
+
+export function isBreakActive(cfg: BotConfig, now = Date.now()): boolean {
+  const start = Date.parse(cfg.breakPauseAt || '');
+  const end = Date.parse(cfg.breakResumeAt || '');
+  return Number.isFinite(start) && Number.isFinite(end) && now >= start && now < end;
+}

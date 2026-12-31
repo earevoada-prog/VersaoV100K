@@ -93,6 +93,8 @@ export interface BotConfig {
   stats: BotStats;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
+  breakPauseAt?: string;
+  breakResumeAt?: string;
   customized?: boolean;
 }
 
@@ -229,6 +231,8 @@ export interface PublicDashboardState {
   channelBroadcastEnabled: boolean;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
+  breakPauseAt?: string;
+  breakResumeAt?: string;
   maxQueueSize: number;
   estimatedWaitSec: number;
   queue: PublicQueueEntry[];

@@ -351,6 +351,10 @@ export function PublicHome({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
   const [trackedJobId, setTrackedJobId] = useState<string | null>(() => {
     try {
       return localStorage.getItem(TRACKED_JOB_STORAGE_KEY);
@@ -969,6 +973,37 @@ export function PublicHome({
             )}
           </div>
 
+
+          {(() => {
+            const pauseAt = Date.parse(publicState.breakPauseAt || '');
+            const resumeAt = Date.parse(publicState.breakResumeAt || '');
+            if (!Number.isFinite(pauseAt) || !Number.isFinite(resumeAt)) return null;
+            if (nowMs >= resumeAt) return null;
+            if (nowMs >= pauseAt) {
+              return (
+                <div className="rounded-2xl border border-red-500/70 bg-red-950/70 backdrop-blur-md px-5 py-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
+                  <div className="text-3xl">🎆</div>
+                  <p className="mt-2 font-display text-lg font-bold text-white">Estamos em intervalo!</p>
+                  <p className="mt-1 text-sm text-red-100 leading-relaxed">
+                    O Neitan pausou pra todo mundo curtir o Ano Novo.<br />
+                    Voltamos dia 1º às 9h da manhã. Feliz Ano Novo! 🥂
+                  </p>
+                </div>
+              );
+            }
+            const diff = Math.max(0, Math.floor((pauseAt - nowMs) / 1000));
+            const hh = String(Math.floor(diff / 3600)).padStart(2, '0');
+            const mm = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+            const ss = String(diff % 60).padStart(2, '0');
+            return (
+              <div className="rounded-2xl border border-red-500/70 bg-red-950/70 backdrop-blur-md px-5 py-4 text-center shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
+                <p className="font-display text-base font-bold text-white">🎆 Intervalo de Ano Novo</p>
+                <p className="mt-1 text-xs text-red-100">O site entra em pausa pra todo mundo curtir a virada em</p>
+                <p className="mt-1 font-display text-3xl font-extrabold tracking-[0.2em] text-white">{hh}:{mm}:{ss}</p>
+                <p className="mt-1 text-[11px] text-red-200/90">Às 18:20 os pedidos pausam. Voltamos dia 1º às 9h 🎉</p>
+              </div>
+            );
+          })()}
           {accessState !== 'granted' ? (
             <form
               onSubmit={handleAccessSubmit}

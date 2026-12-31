@@ -23,7 +23,7 @@ import makeWASocket, {
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { accessControl, formatPhone, normalizePhone } from './accessControl.ts';
-import { configStore, DEFAULT_WELCOME_MESSAGE, type ChannelConfig, type StickerFraming } from './configStore.ts';
+import { configStore, DEFAULT_WELCOME_MESSAGE, BREAK_MESSAGE, isBreakActive, type ChannelConfig, type StickerFraming } from './configStore.ts';
 import { saveStickerPreview } from './stickerPreviews.ts';
 import {
   createFastSignalKeyStore,
@@ -372,6 +372,8 @@ export interface PublicDashboardSnapshot {
   channelBroadcastEnabled: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  breakPauseAt: string;
+  breakResumeAt: string;
   maxQueueSize: number;
   estimatedWaitSec: number;
   queue: Array<{
@@ -2285,8 +2287,10 @@ class WhatsAppBotManager extends EventEmitter {
       photoChannelName: cfg.photoChannelName || 'Figurinhas Aleatórias',
       photoChannelInviteLink: cfg.photoChannelInviteLink || '',
       channelBroadcastEnabled: Boolean(cfg.targetChannelJid && cfg.channelBroadcastEnabled),
-      maintenanceMode: Boolean(cfg.maintenanceMode),
-      maintenanceMessage: cfg.maintenanceMessage,
+      maintenanceMode: Boolean(cfg.maintenanceMode) || isBreakActive(cfg),
+      maintenanceMessage: isBreakActive(cfg) ? BREAK_MESSAGE : cfg.maintenanceMessage,
+      breakPauseAt: cfg.breakPauseAt,
+      breakResumeAt: cfg.breakResumeAt,
       maxQueueSize: cfg.optimization.maxQueueSize,
       estimatedWaitSec,
       queue: this.requestQueue.map((item, idx) => ({
@@ -6378,9 +6382,9 @@ class WhatsAppBotManager extends EventEmitter {
       return;
     }
 
-    if (cfg.maintenanceMode) {
+    if (cfg.maintenanceMode || isBreakActive(cfg)) {
       const maintMsg =
-        cfg.maintenanceMessage ||
+        (isBreakActive(cfg) ? BREAK_MESSAGE : cfg.maintenanceMessage) ||
         'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
       await this.withGroupSendLock(jid, async () => {
         await sock
@@ -6614,9 +6618,9 @@ class WhatsAppBotManager extends EventEmitter {
       throw new Error(check.reason);
     }
     const cfg = configStore.get();
-    if (cfg.maintenanceMode) {
+    if (cfg.maintenanceMode || isBreakActive(cfg)) {
       throw new Error(
-        cfg.maintenanceMessage ||
+        (isBreakActive(cfg) ? BREAK_MESSAGE : cfg.maintenanceMessage) ||
           'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.'
       );
     }
@@ -6786,9 +6790,9 @@ class WhatsAppBotManager extends EventEmitter {
       throw new Error('Apenas vídeos são aceitos — fotos, GIFs e figurinhas não são permitidos.');
     }
     const cfg = configStore.get();
-    if (cfg.maintenanceMode) {
+    if (cfg.maintenanceMode || isBreakActive(cfg)) {
       throw new Error(
-        cfg.maintenanceMessage ||
+        (isBreakActive(cfg) ? BREAK_MESSAGE : cfg.maintenanceMessage) ||
           'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.'
       );
     }
