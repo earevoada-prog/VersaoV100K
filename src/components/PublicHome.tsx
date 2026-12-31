@@ -899,6 +899,27 @@ export function PublicHome({
     publicState.maintenanceMessage ||
     'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.';
 
+  const breakPauseMs = Date.parse(publicState.breakPauseAt || '');
+  const breakResumeMs = Date.parse(publicState.breakResumeAt || '');
+  if (Number.isFinite(breakPauseMs) && Number.isFinite(breakResumeMs) && nowMs >= breakPauseMs && nowMs < breakResumeMs) {
+    return (
+      <div className="relative min-h-[100dvh] overflow-hidden bg-black text-white">
+        <video className="absolute inset-0 h-full w-full object-cover" src="/assets/fundo-ano-novo.mp4" poster="/assets/fundo-ano-novo.jpg" autoPlay muted loop playsInline preload="auto" ref={(el) => { if (el) { el.muted = true; el.play().catch(() => {}); } }} />
+        <div className="absolute inset-0 bg-black/35" />
+        <div className="relative z-10 flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight [text-shadow:0_2px_16px_rgba(0,0,0,0.8)]">Estamos em intervalo</h1>
+          <div className="mt-4 h-[3px] w-14 rounded-full bg-red-600" />
+          <p className="mt-4 text-sm sm:text-base text-red-50 leading-relaxed [text-shadow:0_1px_10px_rgba(0,0,0,0.9)]">
+            Pausamos pra todo mundo curtir o Ano Novo.<br />
+            Voltamos dia 1º às 8h da manhã.<br /><br />
+            <span className="font-bold text-white">Feliz Ano Novo!</span>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+
   return (
     <div className="relative min-h-[100dvh] text-zinc-100 flex flex-col overflow-hidden">
       {/* Animated background: muted loop, poster first, hidden when the
@@ -979,18 +1000,7 @@ export function PublicHome({
             const resumeAt = Date.parse(publicState.breakResumeAt || '');
             if (!Number.isFinite(pauseAt) || !Number.isFinite(resumeAt)) return null;
             if (nowMs >= resumeAt) return null;
-            if (nowMs >= pauseAt) {
-              return (
-                <div className="rounded-2xl border border-red-500/70 bg-red-950/70 backdrop-blur-md px-5 py-5 text-center shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
-                  <div className="text-3xl">🎆</div>
-                  <p className="mt-2 font-display text-lg font-bold text-white">Estamos em intervalo!</p>
-                  <p className="mt-1 text-sm text-red-100 leading-relaxed">
-                    O Neitan pausou pra todo mundo curtir o Ano Novo.<br />
-                    Voltamos dia 1º às 8h da manhã. Feliz Ano Novo! 🥂
-                  </p>
-                </div>
-              );
-            }
+            if (nowMs >= pauseAt) return null;
             const diff = Math.max(0, Math.floor((pauseAt - nowMs) / 1000));
             const hh = String(Math.floor(diff / 3600)).padStart(2, '0');
             const mm = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
