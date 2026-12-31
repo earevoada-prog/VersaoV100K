@@ -352,6 +352,11 @@ export async function verifyTargetGroup(token: string) {
   );
 }
 
+export async function welcomeSinceMidnight(token: string) {
+  const d = new Date(); d.setHours(0,0,0,0);
+  return apiFetch<{ ok: boolean; found: number; welcomed: number }>('/api/admin/welcome-since', { method: 'POST', body: JSON.stringify({ sinceMs: d.getTime() }) }, token);
+}
+
 export async function sendWelcomeTest(token: string) {
   return apiFetch<{ ok: boolean }>('/api/admin/bot/welcome-test', { method: 'POST', body: JSON.stringify({}) }, token);
 }

@@ -34,6 +34,7 @@ import {
   updateBotConfig,
   verifyTargetChannel,
   sendWelcomeTest,
+  welcomeSinceMidnight,
   deleteChannelPost,
   verifyWelcomeGroup,
 } from '../api';
@@ -936,6 +937,13 @@ export function GroupsWelcomeTab({
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
                 >
                   Enviar teste no grupo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setFeedback('Procurando quem entrou hoje e mandando as boas-vindas...'); void welcomeSinceMidnight(adminToken).then((r) => setFeedback(`Boas-vindas de recuperação: ${r.welcomed} pessoa(s) marcada(s) de ${r.found} entrada(s) de hoje.`)).catch((e) => setFeedback(e instanceof Error ? e.message : 'Falhou.')); }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-sm font-medium rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Mandar boas-vindas pra quem entrou hoje
                 </button>
                 <button
                   type="button"
