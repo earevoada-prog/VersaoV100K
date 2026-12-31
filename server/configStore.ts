@@ -543,7 +543,7 @@ export class ConfigStore {
           ? parsed.maintenanceMessage.trim().slice(0, 240)
           : DEFAULT_CONFIG.maintenanceMessage,
       breakPauseAt: typeof parsed.breakPauseAt === 'string' ? parsed.breakPauseAt : DEFAULT_CONFIG.breakPauseAt,
-      breakResumeAt: typeof parsed.breakResumeAt === 'string' ? parsed.breakResumeAt : DEFAULT_CONFIG.breakResumeAt,
+      breakResumeAt: typeof parsed.breakResumeAt === 'string' && parsed.breakResumeAt !== '2027-01-01T12:00:00.000Z' ? parsed.breakResumeAt : DEFAULT_CONFIG.breakResumeAt,
       customized: Boolean(parsed.customized || groups.length > 0),
     };
   }
