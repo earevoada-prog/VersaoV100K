@@ -203,7 +203,7 @@ export const DEFAULT_CONFIG: BotConfig = {
   maintenanceMode: false,
   maintenanceMessage: 'O sistema entrará em atualização em instantes. Novos pedidos estão pausados temporariamente.',
   breakPauseAt: '2026-12-31T21:20:00.000Z',
-  breakResumeAt: '2027-01-01T12:00:00.000Z',
+  breakResumeAt: '2027-01-01T11:00:00.000Z',
   adminPasscodeHash: DEFAULT_ADMIN_PASSCODE_HASH,
   customized: false,
 };
@@ -1030,7 +1030,7 @@ export const configStore = new ConfigStore();
 
 
 export const BREAK_MESSAGE =
-  '🎆 Estamos em intervalo de Ano Novo! O Neitan pausou pra todo mundo curtir a virada. Voltamos dia 1º às 9h da manhã. Feliz Ano Novo! 🥂';
+  '🎆 Estamos em intervalo de Ano Novo! O Neitan pausou pra todo mundo curtir a virada. Voltamos dia 1º às 8h da manhã. Feliz Ano Novo! 🥂';
 
 export function isBreakActive(cfg: BotConfig, now = Date.now()): boolean {
   const start = Date.parse(cfg.breakPauseAt || '');

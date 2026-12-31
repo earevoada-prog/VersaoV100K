@@ -986,7 +986,7 @@ export function PublicHome({
                   <p className="mt-2 font-display text-lg font-bold text-white">Estamos em intervalo!</p>
                   <p className="mt-1 text-sm text-red-100 leading-relaxed">
                     O Neitan pausou pra todo mundo curtir o Ano Novo.<br />
-                    Voltamos dia 1º às 9h da manhã. Feliz Ano Novo! 🥂
+                    Voltamos dia 1º às 8h da manhã. Feliz Ano Novo! 🥂
                   </p>
                 </div>
               );
@@ -1000,7 +1000,7 @@ export function PublicHome({
                 <p className="font-display text-base font-bold text-white">🎆 Intervalo de Ano Novo</p>
                 <p className="mt-1 text-xs text-red-100">O site entra em pausa pra todo mundo curtir a virada em</p>
                 <p className="mt-1 font-display text-3xl font-extrabold tracking-[0.2em] text-white">{hh}:{mm}:{ss}</p>
-                <p className="mt-1 text-[11px] text-red-200/90">Às 18:20 os pedidos pausam. Voltamos dia 1º às 9h 🎉</p>
+                <p className="mt-1 text-[11px] text-red-200/90">Às 18:20 os pedidos pausam. Voltamos dia 1º às 8h 🎉</p>
               </div>
             );
           })()}
