@@ -314,6 +314,26 @@ const DIAL_CODE_BY_REGION: Record<string, string> = {
   IN: '91', AU: '61', NZ: '64',
 };
 
+function formatPhoneInput(raw: string): string {
+  const trimmed = raw.trimStart();
+  const hasPlus = trimmed.startsWith('+');
+  let digits = trimmed.replace(/\D/g, '');
+  if (!hasPlus && digits.length > 0 && digits.length <= 11 && !digits.startsWith('55')) {
+    digits = `55${digits}`;
+  }
+  if (!digits) return hasPlus ? '+' : '';
+  if (digits.startsWith('55')) {
+    const rest = digits.slice(2, 13);
+    const ddd = rest.slice(0, 2);
+    const num = rest.slice(2);
+    let out = '+55';
+    if (ddd) out += ` ${ddd}`;
+    if (num) out += ` ${num.length > 5 ? `${num.slice(0, num.length - 4)}-${num.slice(-4)}` : num}`;
+    return out;
+  }
+  return `+${digits.slice(0, 15)}`;
+}
+
 function detectDialCode(): string {
   try {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
@@ -406,6 +426,16 @@ export function PublicHome({
     try {
       const typed = accessPhone.trim();
       const digits = typed.replace(/\D/g, '');
+      if (digits.startsWith('55') && digits.length === 11) {
+        setAccessError('Faltou o DDD. Digite assim: +55 98 98901-1039 (55 + DDD + seu número).');
+        setAccessBusy(false);
+        return;
+      }
+      if (digits.startsWith('55') && digits.length < 12) {
+        setAccessError('Número incompleto. Digite com DDD, assim: +55 98 98901-1039.');
+        setAccessBusy(false);
+        return;
+      }
       // Se a pessoa apagou o codigo e digitou so o numero local, completa
       // com o codigo detectado. Com + na frente, respeita o que ela digitou.
       const fullPhone = typed.startsWith('+') || digits.length >= 12
@@ -1027,10 +1057,11 @@ export function PublicHome({
                 inputMode="tel"
                 autoComplete="tel"
                 value={accessPhone}
-                onChange={(e) => setAccessPhone(e.target.value)}
+                onChange={(e) => { setAccessPhone(formatPhoneInput(e.target.value)); setAccessError(null); }}
                 placeholder={`+${dialCode} seu número`}
                 className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
               />
+              <p className="-mt-2 text-[11px] text-zinc-500">Digite com DDD, igual ao seu WhatsApp. Ex.: +55 98 98901-1039</p>
               <input
                 type="password"
                 autoComplete="current-password"

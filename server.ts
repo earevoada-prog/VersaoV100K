@@ -196,9 +196,15 @@ export async function createExpressApp(options?: { enableVite?: boolean }) {
   });
 
   app.post('/api/public/access/request', (req, res) => {
-    const phone = normalizePhone(typeof req.body?.phone === 'string' ? req.body.phone : '');
+    const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone : '';
+    const phone = normalizePhone(rawPhone);
     if (!phone) {
-      res.status(400).json({ error: 'Número inválido. Use o formato +55 11 99999-9999.' });
+      const digits = rawPhone.replace(/\D/g, '');
+      const error =
+        digits.startsWith('55') && digits.length === 11
+          ? 'Faltou o DDD. Digite assim: +55 98 98901-1039 (55 + DDD + seu número).'
+          : 'Número inválido. Use o formato +55 98 98901-1039, com DDD.';
+      res.status(400).json({ error });
       return;
     }
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
