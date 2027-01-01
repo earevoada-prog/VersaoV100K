@@ -1061,7 +1061,6 @@ export function PublicHome({
                 placeholder={`+${dialCode} seu número`}
                 className="w-full px-4 py-3 rounded-xl bg-[#09090B] border border-zinc-800 text-white placeholder:text-zinc-500 outline-none focus:border-blue-500"
               />
-              <p className="-mt-2 text-[11px] text-zinc-500">Digite com DDD, igual ao seu WhatsApp. Ex.: +55 98 98901-1039</p>
               <input
                 type="password"
                 autoComplete="current-password"
