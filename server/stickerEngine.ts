@@ -945,12 +945,12 @@ export async function buildSticker(opts: StickerBuildOptions): Promise<StickerBu
         };
         const passes: EncodePass[] =
           clampedDuration <= 3.5
-            ? ladder(12, 80)
+            ? ladder(13, 80)
             : clampedDuration <= 6.0
-              ? ladder(12, 74)
+              ? ladder(13, 74)
               : clampedDuration <= 8.0
-                ? ladder(10, 58)
-                : ladder(9, 52);
+                ? ladder(11, 58)
+                : ladder(10, 52);
 
         const firstPass = await encodeWebpPass(passes[0], opts.withAudio);
         let audioBuffer = firstPass.audio;
